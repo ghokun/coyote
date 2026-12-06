@@ -177,7 +177,8 @@ const schemaSQL = `CREATE TABLE IF NOT EXISTS event
   "reply_to"       TEXT,
   "headers"        TEXT,
   "body"           TEXT
-);`
+);
+CREATE INDEX IF NOT EXISTS event_timestamp ON event("timestamp");`
 
 const insertSQL = `INSERT INTO event(exchange, routing_key, correlation_id, reply_to, headers, body)
 VALUES (?, ?, ?, ?, ?, ?)`

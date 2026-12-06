@@ -19,7 +19,8 @@ const schema = `CREATE TABLE IF NOT EXISTS event
   "reply_to"       TEXT,
   "headers"        TEXT,
   "body"           TEXT
-);`
+);
+CREATE INDEX IF NOT EXISTS event_timestamp ON event("timestamp");`
 
 const insertSQL = `INSERT INTO event(exchange, routing_key, correlation_id, reply_to, headers, body)
 VALUES (?, ?, ?, ?, ?, ?)`
@@ -127,6 +128,13 @@ func (s *Store) Get(id int64) (api.Message, error) {
 		return api.Message{}, err
 	}
 	return m, nil
+}
+
+// HasIndex reports whether the named index exists (used by tests).
+func (s *Store) HasIndex(name string) bool {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name=?`, name).Scan(&n)
+	return err == nil && n > 0
 }
 
 func (s *Store) Close() error {
