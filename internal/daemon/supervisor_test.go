@@ -206,3 +206,26 @@ func TestLogsTail(t *testing.T) {
 }
 
 func errConflictForTest(msg string) error { return api.ErrConflict(msg) }
+
+// A daemon-generated queue name must not turn into a persistent queue.
+func TestEphemeralFlagFollowsQueueExplicit(t *testing.T) {
+	specs := make(chan consume.Spec, 2)
+	s := openWithRunner(t, func(ctx context.Context, spec consume.Spec, hooks consume.Hooks) error {
+		specs <- spec
+		return blockRunner(ctx, spec, hooks)
+	})
+	if _, err := s.Create(createReq()); err != nil {
+		t.Fatal(err)
+	}
+	if spec := <-specs; !spec.Ephemeral || spec.Queue == "" {
+		t.Fatalf("generated queue: %+v, want Ephemeral with a name", spec)
+	}
+	named := createReq()
+	named.Queue = "keep-me"
+	if _, err := s.Create(named); err != nil {
+		t.Fatal(err)
+	}
+	if spec := <-specs; spec.Ephemeral || spec.Queue != "keep-me" {
+		t.Fatalf("explicit queue: %+v, want persistent keep-me", spec)
+	}
+}

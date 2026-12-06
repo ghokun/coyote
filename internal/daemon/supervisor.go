@@ -192,7 +192,7 @@ func (s *Supervisor) startLocked(t *managedTask) {
 	t.spec.Stats.Error = ""
 	spec := consume.Spec{
 		URL: api.RebuildURL(t.spec.URL, t.secret), Insecure: t.spec.Insecure,
-		Exchanges: t.spec.Exchanges, Queue: t.spec.Queue,
+		Exchanges: t.spec.Exchanges, Queue: t.spec.Queue, Ephemeral: !t.spec.QueueExplicit,
 		Store: t.spec.Store, Silent: t.spec.Silent,
 	}
 	id := t.spec.ID

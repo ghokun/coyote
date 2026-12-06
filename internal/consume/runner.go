@@ -17,7 +17,11 @@ type Spec struct {
 	URL       string
 	Insecure  bool
 	Exchanges map[string]string
-	Queue     string // requested name; empty => runner assigns coyote.<uuid>
+	Queue     string // requested name; empty => runner assigns coyote.ephemeral-<n>
+	// Ephemeral marks Queue as a daemon-generated name: the queue is still
+	// exclusive and auto-deleted like an unnamed one, instead of being kept
+	// on the broker as a persistent queue.
+	Ephemeral bool
 	Store     string // sqlite path; empty => no persistence
 	Silent    bool
 }
@@ -51,7 +55,7 @@ func (Runner) Run(ctx context.Context, spec Spec, hooks Hooks) error {
 	if queueName == "" {
 		queueName = fmt.Sprintf("coyote.ephemeral-%d", time.Now().UnixNano())
 	}
-	persistent := spec.Queue != ""
+	persistent := spec.Queue != "" && !spec.Ephemeral
 
 	backoff := []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second}
 	var lastErr error
