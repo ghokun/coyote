@@ -1,0 +1,15 @@
+{
+  "total": 1,
+  "messages": [
+    {
+      "id": 7,
+      "timestamp": "2026-12-06 12:30:00",
+      "exchange": "orders",
+      "routingKey": "orders.created",
+      "correlationId": "c-1",
+      "replyTo": "reply-q",
+      "headers": "{\"k\":\"v\"}",
+      "body": "{\"n\":1}"
+    }
+  ]
+}

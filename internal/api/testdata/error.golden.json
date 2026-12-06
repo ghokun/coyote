@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "illegal_transition",
+    "message": "cannot pause task in status \"stopped\""
+  }
+}
