@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"time"
 
@@ -17,14 +18,34 @@ import (
 	"github.com/ghokun/coyote/internal/paths"
 )
 
-// Client talks to the daemon over the unix socket.
+// Client talks to the daemon over its unix socket, or over the TCP API when
+// COYOTE_HOST is set (see TCPHost).
 type Client struct {
-	http *http.Client
+	http  *http.Client
+	base  string // URL prefix, e.g. "http://coyote" or "http://127.0.0.1:24124"
+	token string // bearer token; only set for TCP
 }
 
-// NewClient dials paths.SocketPath() with a short timeout.
+// TCPHost returns the TCP API address the CLI should talk to (the
+// COYOTE_HOST environment variable), or "" to use the unix socket.
+func TCPHost() string { return os.Getenv("COYOTE_HOST") }
+
+// NewClient dials the daemon with a short timeout: over TCP with a bearer
+// token when COYOTE_HOST is set (token from COYOTE_API_TOKEN, else the token
+// file in the config dir), otherwise over paths.SocketPath().
 func NewClient() *Client {
-	return &Client{http: &http.Client{
+	if host := TCPHost(); host != "" {
+		token := os.Getenv("COYOTE_API_TOKEN")
+		if token == "" {
+			token, _ = paths.ReadToken()
+		}
+		return &Client{
+			http:  &http.Client{Timeout: 15 * time.Second},
+			base:  "http://" + host,
+			token: token,
+		}
+	}
+	return &Client{base: "http://coyote", http: &http.Client{
 		Timeout: 15 * time.Second,
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -44,7 +65,7 @@ func (c *Client) do(method, path string, query url.Values, body any, out any, ok
 		}
 		rdr = bytes.NewReader(buf)
 	}
-	u := "http://coyote" + path
+	u := c.base + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
@@ -53,6 +74,9 @@ func (c *Client) do(method, path string, query url.Values, body any, out any, ok
 		return failed.Because("failed to build request:", err)
 	}
 	req.Method = method
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

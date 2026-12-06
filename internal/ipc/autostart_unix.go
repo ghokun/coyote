@@ -19,6 +19,9 @@ func EnsureRunning() error {
 	if Probe() {
 		return nil
 	}
+	if host := TCPHost(); host != "" {
+		return failed.Because(fmt.Sprintf("daemon is not reachable at COYOTE_HOST=%s (it cannot be auto-started remotely)", host), nil)
+	}
 	// Drop a stale socket left by a crashed daemon so bind can succeed.
 	if conn, err := net.DialTimeout("unix", paths.SocketPath(), 200*time.Millisecond); err != nil {
 		_ = os.Remove(paths.SocketPath())
