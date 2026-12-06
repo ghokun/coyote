@@ -1,0 +1,17 @@
+{
+  "id": "0b0c1c3e-0000-4000-8000-000000000001",
+  "url": "amqps://user@mq.example.com/vhost",
+  "exchanges": {
+    "orders": "#"
+  },
+  "queue": "coyote-interceptor",
+  "queueExplicit": true,
+  "store": "events.sqlite",
+  "silent": true,
+  "status": "running",
+  "createdAt": "2026-12-06T12:00:00Z",
+  "stats": {
+    "receivedCount": 42,
+    "lastMessageAt": "2026-12-06T12:30:00Z"
+  }
+}
