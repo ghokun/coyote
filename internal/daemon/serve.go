@@ -35,17 +35,23 @@ func Serve(version string) error {
 
 	shutdownCh := make(chan struct{})
 	var shutdownOnce = make(chan struct{}, 1)
-	srv := &http.Server{Handler: ipc.NewHandler(sup, ipc.Config{
-		Version:    version,
-		SocketPath: paths.SocketPath(),
-		StartedAt:  time.Now().UTC(),
-		OnShutdown: func() {
-			select {
-			case shutdownOnce <- struct{}{}:
-			default:
-			}
-		},
-	})}
+	srv := &http.Server{
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		Handler: ipc.NewHandler(sup, ipc.Config{
+			Version:    version,
+			SocketPath: paths.SocketPath(),
+			StartedAt:  time.Now().UTC(),
+			OnShutdown: func() {
+				select {
+				case shutdownOnce <- struct{}{}:
+				default:
+				}
+			},
+		}),
+	}
 
 	ln, err := net.Listen("unix", paths.SocketPath())
 	if err != nil {
