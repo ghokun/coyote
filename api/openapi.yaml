@@ -1,0 +1,304 @@
+openapi: 3.0.3
+info:
+  title: Coyote daemon API
+  version: v1
+  description: |
+    HTTP API served by the coyote daemon.
+
+    Rules: all JSON is camelCase; clients must ignore unknown fields;
+    additive changes (fields, endpoints, query parameters) are allowed in /v1,
+    breaking changes go to /v2. Secrets are write-only: no response ever
+    contains a password or token, and `url` is always redacted.
+servers:
+  - url: http://coyote
+    description: Unix socket at $XDG_CONFIG_HOME/coyote/coyote.sock (default ~/.config/coyote)
+paths:
+  /v1/status:
+    get:
+      summary: Daemon status
+      operationId: getStatus
+      responses:
+        "200":
+          description: Daemon facts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+  /v1/healthz:
+    get:
+      summary: Liveness probe
+      operationId: getHealthz
+      responses:
+        "204":
+          description: The daemon is alive
+  /v1/tasks:
+    get:
+      summary: List tasks
+      operationId: listTasks
+      responses:
+        "200":
+          description: All tasks
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tasks]
+                properties:
+                  tasks:
+                    type: array
+                    items: { $ref: "#/components/schemas/Task" }
+    post:
+      summary: Create and start a task
+      operationId: createTask
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateTask" }
+      responses:
+        "201":
+          description: Task created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "400": { $ref: "#/components/responses/Error" }
+  /v1/tasks/{id}:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    get:
+      summary: Get a task
+      operationId: getTask
+      responses:
+        "200":
+          description: The task
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Stop and remove a task
+      operationId: deleteTask
+      parameters:
+        - name: queue
+          in: query
+          description: What to do with the interceptor queue on the broker. Default keep.
+          schema: { type: string, enum: [keep, delete] }
+        - name: purge
+          in: query
+          description: Also delete the task's store file.
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: The removed task
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/tasks/{id}/start:
+    post:
+      summary: Start a stopped or failed task
+      operationId: startTask
+      parameters: [ { $ref: "#/components/parameters/TaskId" } ]
+      responses:
+        "200":
+          description: The task after the transition
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/tasks/{id}/stop:
+    post:
+      summary: Stop a running or paused task (keeps the queue)
+      operationId: stopTask
+      parameters: [ { $ref: "#/components/parameters/TaskId" } ]
+      responses:
+        "200":
+          description: The task after the transition
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/tasks/{id}/pause:
+    post:
+      summary: Pause a running task (keeps the queue)
+      operationId: pauseTask
+      parameters: [ { $ref: "#/components/parameters/TaskId" } ]
+      responses:
+        "200":
+          description: The task after the transition
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/tasks/{id}/resume:
+    post:
+      summary: Resume a paused task
+      operationId: resumeTask
+      parameters: [ { $ref: "#/components/parameters/TaskId" } ]
+      responses:
+        "200":
+          description: The task after the transition
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/tasks/{id}/messages:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    get:
+      summary: Page through stored messages
+      description: Every filter is a literal, case-sensitive substring match; filters combine with AND.
+      operationId: listMessages
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, default: 100, maximum: 1000 }, description: Values above 1000 are capped. }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: exchange, in: query, schema: { type: string } }
+        - { name: routingKey, in: query, schema: { type: string } }
+        - { name: correlationId, in: query, schema: { type: string } }
+        - { name: replyTo, in: query, schema: { type: string } }
+        - { name: headers, in: query, schema: { type: string } }
+        - { name: body, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: A page; total is the filtered count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [total, messages]
+                properties:
+                  total: { type: integer }
+                  messages:
+                    type: array
+                    items: { $ref: "#/components/schemas/Message" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/tasks/{id}/messages/{msgId}:
+    get:
+      summary: Get one stored message
+      operationId: getMessage
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - { name: msgId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: The message
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/tasks/{id}/logs:
+    get:
+      summary: Task log lines
+      operationId: getLogs
+      parameters:
+        - $ref: "#/components/parameters/TaskId"
+        - { name: tail, in: query, schema: { type: integer, minimum: 1, default: 100 } }
+      responses:
+        "200":
+          description: The last lines of the log
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [lines]
+                properties:
+                  lines: { type: array, items: { type: string } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/shutdown:
+    post:
+      summary: Gracefully shut the daemon down
+      operationId: shutdown
+      responses:
+        "202":
+          description: Shutdown has been requested
+components:
+  parameters:
+    TaskId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    Error:
+      description: Error. Clients key off error.code, never the message.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+  schemas:
+    Status:
+      type: object
+      required: [version, startedAt, taskCount, socketPath]
+      properties:
+        version: { type: string }
+        startedAt: { type: string, format: date-time }
+        taskCount: { type: integer }
+        socketPath: { type: string }
+    CreateTask:
+      type: object
+      required: [url, exchanges]
+      properties:
+        url: { type: string, description: amqp:// or amqps:// URL. A password may be embedded; the daemon redacts it. }
+        password: { type: string, writeOnly: true }
+        oauth: { type: boolean }
+        redirectUrl: { type: string }
+        insecure: { type: boolean }
+        exchanges:
+          type: object
+          additionalProperties: { type: string }
+          description: Exchange name to routing key.
+        queue: { type: string }
+        store: { type: string }
+        silent: { type: boolean }
+    Task:
+      type: object
+      required: [id, url, exchanges, queue, silent, status, createdAt, stats]
+      properties:
+        id: { type: string }
+        url: { type: string, description: Always redacted. }
+        exchanges: { type: object, additionalProperties: { type: string } }
+        queue: { type: string }
+        queueExplicit: { type: boolean }
+        store: { type: string }
+        silent: { type: boolean }
+        status: { type: string, enum: [running, paused, stopped, failed] }
+        createdAt: { type: string, format: date-time }
+        stats:
+          type: object
+          properties:
+            receivedCount: { type: integer }
+            lastMessageAt: { type: string, format: date-time }
+            error: { type: string }
+    Message:
+      type: object
+      required: [id, timestamp, exchange, routingKey, correlationId, replyTo, headers, body]
+      properties:
+        id: { type: integer }
+        timestamp: { type: string }
+        exchange: { type: string }
+        routingKey: { type: string }
+        correlationId: { type: string }
+        replyTo: { type: string }
+        headers: { type: string }
+        body: { type: string }
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable code. New codes may be added in /v1.
+              enum: [task_not_found, message_not_found, illegal_transition, invalid_argument, no_store, unauthorized, internal]
+            message: { type: string }
+            cause: { type: string }

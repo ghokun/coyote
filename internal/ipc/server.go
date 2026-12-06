@@ -38,7 +38,24 @@ type Config struct {
 
 // NewHandler wires a TaskService to HTTP-over-Unix-socket routes.
 func NewHandler(s TaskService, cfg Config) http.Handler {
+	h, _ := build(s, cfg)
+	return h
+}
+
+// Routes lists every registered route pattern ("METHOD /path"). The contract
+// test compares it with api/openapi.yaml so the two cannot drift.
+func Routes() []string {
+	_, routes := build(nil, Config{})
+	return routes
+}
+
+func build(s TaskService, cfg Config) (http.Handler, []string) {
 	mux := http.NewServeMux()
+	var routes []string
+	handle := func(pattern string, fn http.HandlerFunc) {
+		routes = append(routes, pattern)
+		mux.HandleFunc(pattern, fn)
+	}
 	writeErr := func(w http.ResponseWriter, err error) {
 		code, status := api.Classify(err)
 		msg := err.Error()
@@ -56,7 +73,7 @@ func NewHandler(s TaskService, cfg Config) http.Handler {
 		_ = json.NewEncoder(w).Encode(v)
 	}
 
-	mux.HandleFunc("POST /v1/tasks", func(w http.ResponseWriter, r *http.Request) {
+	handle("POST /v1/tasks", func(w http.ResponseWriter, r *http.Request) {
 		var req api.CreateTaskRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeErr(w, api.ErrBadRequest("invalid request body: "+err.Error()))
@@ -69,10 +86,10 @@ func NewHandler(s TaskService, cfg Config) http.Handler {
 		}
 		writeJSON(w, http.StatusCreated, task)
 	})
-	mux.HandleFunc("GET /v1/tasks", func(w http.ResponseWriter, r *http.Request) {
+	handle("GET /v1/tasks", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, api.TasksResponse{Tasks: withEmpty(s.List())})
 	})
-	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, r *http.Request) {
+	handle("GET /v1/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, api.Status{
 			Version:    cfg.Version,
 			StartedAt:  cfg.StartedAt,
@@ -80,10 +97,10 @@ func NewHandler(s TaskService, cfg Config) http.Handler {
 			SocketPath: cfg.SocketPath,
 		})
 	})
-	mux.HandleFunc("GET /v1/healthz", func(w http.ResponseWriter, r *http.Request) {
+	handle("GET /v1/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("GET /v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
+	handle("GET /v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		task, ok := s.Get(r.PathValue("id"))
 		if !ok {
 			writeErr(w, api.ErrNotFound(r.PathValue("id")))
@@ -91,15 +108,17 @@ func NewHandler(s TaskService, cfg Config) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, task)
 	})
-	mux.HandleFunc("POST /v1/tasks/{id}/{action}", func(w http.ResponseWriter, r *http.Request) {
-		task, err := s.Transition(r.PathValue("id"), r.PathValue("action"))
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, task)
-	})
-	mux.HandleFunc("DELETE /v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
+	for _, action := range []string{"start", "stop", "pause", "resume"} {
+		handle("POST /v1/tasks/{id}/"+action, func(w http.ResponseWriter, r *http.Request) {
+			task, err := s.Transition(r.PathValue("id"), action)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, task)
+		})
+	}
+	handle("DELETE /v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		var deleteQueue bool
 		switch v := q.Get("queue"); v {
@@ -126,7 +145,7 @@ func NewHandler(s TaskService, cfg Config) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, task)
 	})
-	mux.HandleFunc("GET /v1/tasks/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
+	handle("GET /v1/tasks/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		limit, err := intParam(q, "limit", 1, api.DefaultLimit)
 		if err != nil {
@@ -160,7 +179,7 @@ func NewHandler(s TaskService, cfg Config) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, api.MessagesResponse{Total: total, Messages: msgs})
 	})
-	mux.HandleFunc("GET /v1/tasks/{id}/messages/{msgId}", func(w http.ResponseWriter, r *http.Request) {
+	handle("GET /v1/tasks/{id}/messages/{msgId}", func(w http.ResponseWriter, r *http.Request) {
 		msgID, err := strconv.ParseInt(r.PathValue("msgId"), 10, 64)
 		if err != nil || msgID < 1 {
 			writeErr(w, api.ErrBadRequest("msgId must be a positive integer"))
@@ -173,7 +192,7 @@ func NewHandler(s TaskService, cfg Config) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, m)
 	})
-	mux.HandleFunc("GET /v1/tasks/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
+	handle("GET /v1/tasks/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
 		tail, err := intParam(r.URL.Query(), "tail", 1, api.DefaultTail)
 		if err != nil {
 			writeErr(w, err)
@@ -186,13 +205,13 @@ func NewHandler(s TaskService, cfg Config) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"lines": lines})
 	})
-	mux.HandleFunc("POST /v1/shutdown", func(w http.ResponseWriter, r *http.Request) {
+	handle("POST /v1/shutdown", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		if cfg.OnShutdown != nil {
 			go cfg.OnShutdown()
 		}
 	})
-	return mux
+	return mux, routes
 }
 
 // intParam reads an optional integer query parameter. A missing parameter
