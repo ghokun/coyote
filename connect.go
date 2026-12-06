@@ -11,14 +11,6 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-func connect(cli *cli.Command) (connection *amqp.Connection, err error) {
-	rawURL, insecure, err := ResolveURL(cli)
-	if err != nil {
-		return nil, err
-	}
-	return DialURL(rawURL, insecure)
-}
-
 // ResolveURL performs CLI-side auth (prompt/browser as needed) and returns
 // the fully-resolved AMQP URL including any secret. Must run in the
 // foreground client — never in the detached daemon.
