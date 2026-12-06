@@ -83,7 +83,25 @@ func NewHandler(s TaskService, onShutdown func()) http.Handler {
 	})
 	mux.HandleFunc("DELETE /v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		task, err := s.Delete(r.PathValue("id"), q.Get("deleteQueue") == "true", q.Get("purge") == "true")
+		var deleteQueue bool
+		switch v := q.Get("queue"); v {
+		case "", api.QueueKeep:
+		case api.QueueDelete:
+			deleteQueue = true
+		default:
+			writeErr(w, api.ErrBadRequest("queue must be keep or delete"))
+			return
+		}
+		var purge bool
+		if v := q.Get("purge"); v != "" {
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				writeErr(w, api.ErrBadRequest("purge must be true or false"))
+				return
+			}
+			purge = b
+		}
+		task, err := s.Delete(r.PathValue("id"), deleteQueue, purge)
 		if err != nil {
 			writeErr(w, err)
 			return

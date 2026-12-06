@@ -132,6 +132,13 @@ const (
 	DefaultTail  = 100  // log lines when ?tail is omitted
 )
 
+// Values of the DELETE /v1/tasks/{id}?queue= parameter. A single parameter
+// replaces two booleans so "keep and delete" cannot both be requested.
+const (
+	QueueKeep   = "keep"
+	QueueDelete = "delete"
+)
+
 type TasksResponse struct {
 	Tasks []Task `json:"tasks"`
 }

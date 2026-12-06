@@ -117,7 +117,9 @@ func (c *Client) Delete(id string, deleteQueue, purge bool) (api.Task, error) {
 	var t api.Task
 	q := url.Values{}
 	if deleteQueue {
-		q.Set("deleteQueue", "true")
+		q.Set("queue", api.QueueDelete)
+	} else {
+		q.Set("queue", api.QueueKeep)
 	}
 	if purge {
 		q.Set("purge", "true")
