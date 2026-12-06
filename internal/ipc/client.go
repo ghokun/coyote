@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -76,11 +75,12 @@ func (c *Client) do(method, path string, query url.Values, body any, out any, ok
 		}
 	}
 	if !ok {
+		apiErr := &api.Error{Status: resp.StatusCode}
 		var env api.ErrorEnvelope
-		if json.Unmarshal(data, &env) == nil && env.Error != "" {
-			return fmt.Errorf("daemon error (HTTP %d): %s", resp.StatusCode, env.Error)
+		if json.Unmarshal(data, &env) == nil && env.Error.Code != "" {
+			apiErr.Code, apiErr.Message, apiErr.Cause = env.Error.Code, env.Error.Message, env.Error.Cause
 		}
-		return fmt.Errorf("daemon error: HTTP %d", resp.StatusCode)
+		return apiErr
 	}
 	if out != nil {
 		if err := json.Unmarshal(data, out); err != nil {

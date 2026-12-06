@@ -2,9 +2,9 @@ package ipc
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/ghokun/coyote/internal/api"
 )
@@ -28,18 +28,15 @@ type TaskService interface {
 func NewHandler(s TaskService, onShutdown func()) http.Handler {
 	mux := http.NewServeMux()
 	writeErr := func(w http.ResponseWriter, err error) {
-		env := api.ErrorEnvelope{Error: err.Error()}
-		switch {
-		case api.IsNotFound(err):
-			w.WriteHeader(http.StatusNotFound)
-		case api.IsConflict(err):
-			w.WriteHeader(http.StatusConflict)
-		case api.IsBadRequest(err) || strings.Contains(strings.ToLower(err.Error()), "required"):
-			w.WriteHeader(http.StatusBadRequest)
-		default:
-			w.WriteHeader(http.StatusBadGateway)
+		code, status := api.Classify(err)
+		msg := err.Error()
+		if code == api.CodeInternal {
+			log.Printf("internal error: %v", err)
+			msg = "internal error"
 		}
-		_ = json.NewEncoder(w).Encode(env)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(api.ErrorEnvelope{Error: api.ErrorBody{Code: code, Message: msg}})
 	}
 	writeJSON := func(w http.ResponseWriter, code int, v any) {
 		w.Header().Set("Content-Type", "application/json")
