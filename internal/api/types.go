@@ -154,6 +154,8 @@ type Status struct {
 	StartedAt  time.Time `json:"startedAt"`
 	TaskCount  int       `json:"taskCount"`
 	SocketPath string    `json:"socketPath"`
+	// APIAddr is the TCP listener address; empty when the listener is off.
+	APIAddr string `json:"apiAddr,omitempty"`
 }
 
 type TasksResponse struct {

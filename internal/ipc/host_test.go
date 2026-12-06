@@ -9,7 +9,7 @@ import (
 )
 
 func TestRequireHost(t *testing.T) {
-	h := ipc.RequireHost("24124", ipc.NewHandler(newStub(), ipc.Config{}))
+	h := ipc.RequireHost(ipc.LoopbackHosts("24124"), ipc.NewHandler(newStub(), ipc.Config{}))
 	cases := []struct {
 		host   string
 		status int

@@ -247,6 +247,7 @@ components:
         startedAt: { type: string, format: date-time }
         taskCount: { type: integer }
         socketPath: { type: string }
+        apiAddr: { type: string, description: TCP listener address; absent when the listener is off. }
     CreateTask:
       type: object
       required: [url, exchanges]

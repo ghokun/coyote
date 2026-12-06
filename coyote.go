@@ -171,6 +171,16 @@ func main() {
 						Usage: "Start the daemon.",
 						Flags: []cli.Flag{
 							&cli.BoolFlag{Name: "foreground", Usage: "Run the daemon in the foreground."},
+							&cli.StringFlag{
+								Name:    "api-addr",
+								Usage:   "Also serve the /v1 API over TCP on this address (e.g. 127.0.0.1:24124). Requests need the bearer token in the config dir.",
+								Sources: cli.EnvVars("COYOTE_API_ADDR"),
+							},
+							&cli.BoolFlag{
+								Name:    "api-allow-remote",
+								Usage:   "Allow --api-addr to be a non-loopback address.",
+								Sources: cli.EnvVars("COYOTE_API_ALLOW_REMOTE"),
+							},
 						},
 						Action: runDaemonStart,
 					},
@@ -449,7 +459,23 @@ func runFetch(_ context.Context, cmd *cli.Command) error {
 
 func runDaemonStart(_ context.Context, cmd *cli.Command) error {
 	if cmd.Bool("foreground") {
-		return daemon.Serve(Version)
+		return daemon.Serve(daemon.Options{
+			Version:     Version,
+			APIAddr:     cmd.String("api-addr"),
+			AllowRemote: cmd.Bool("api-allow-remote"),
+		})
+	}
+	if cmd.String("api-addr") != "" && ipc.Probe() {
+		fmt.Println("Daemon is already running; run 'coyote daemon stop' first for --api-addr to take effect.")
+		return nil
+	}
+	// The detached daemon inherits our environment, so pass the listener
+	// settings down that way.
+	if addr := cmd.String("api-addr"); addr != "" {
+		_ = os.Setenv("COYOTE_API_ADDR", addr)
+	}
+	if cmd.Bool("api-allow-remote") {
+		_ = os.Setenv("COYOTE_API_ALLOW_REMOTE", "true")
 	}
 	if err := ipc.EnsureRunning(); err != nil {
 		return err
