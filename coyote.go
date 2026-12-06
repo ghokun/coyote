@@ -361,6 +361,9 @@ func runRm(_ context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return hintDaemon(err)
 	}
+	if cmd.Bool("delete-queue") && cmd.Bool("keep-queue") {
+		return fmt.Errorf("--delete-queue and --keep-queue are mutually exclusive")
+	}
 	deleteQueue := cmd.Bool("delete-queue")
 	if !deleteQueue && !cmd.Bool("keep-queue") && !cmd.Bool("yes") && task.QueueExplicit {
 		deleteQueue = askDeleteQueue(task.Queue)

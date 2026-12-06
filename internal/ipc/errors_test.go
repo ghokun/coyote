@@ -80,3 +80,30 @@ func TestQueryParamValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestDeleteQueueParam(t *testing.T) {
+	cases := []struct {
+		query  string
+		status int
+		want   [2]bool
+	}{
+		{"", http.StatusOK, [2]bool{false, false}},
+		{"?queue=keep", http.StatusOK, [2]bool{false, false}},
+		{"?queue=delete&purge=true", http.StatusOK, [2]bool{true, true}},
+		{"?queue=both", http.StatusBadRequest, [2]bool{}},
+		{"?deleteQueue=true", http.StatusOK, [2]bool{false, false}}, // legacy name ignored
+		{"?purge=maybe", http.StatusBadRequest, [2]bool{}},
+	}
+	for _, c := range cases {
+		stub := newStub()
+		h := ipc.NewHandler(stub, nil)
+		do(t, h, http.MethodPost, "/v1/tasks", api.CreateTaskRequest{URL: "amqps://u@h", Exchanges: map[string]string{"e": "#"}})
+		rec := do(t, h, http.MethodDelete, "/v1/tasks/task-1"+c.query, nil)
+		if rec.Code != c.status {
+			t.Errorf("%q: status = %d, want %d", c.query, rec.Code, c.status)
+		}
+		if c.status == http.StatusOK && stub.lastDelete != c.want {
+			t.Errorf("%q: delete args = %v, want %v", c.query, stub.lastDelete, c.want)
+		}
+	}
+}

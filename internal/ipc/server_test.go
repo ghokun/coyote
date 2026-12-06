@@ -13,7 +13,8 @@ import (
 )
 
 type stubService struct {
-	tasks map[string]api.Task
+	tasks      map[string]api.Task
+	lastDelete [2]bool // deleteQueue, purge of the last Delete call
 }
 
 func newStub() *stubService {
@@ -60,7 +61,8 @@ func (s *stubService) Transition(id, action string) (api.Task, error) {
 	return t, nil
 }
 
-func (s *stubService) Delete(id string, _, _ bool) (api.Task, error) {
+func (s *stubService) Delete(id string, deleteQueue, purge bool) (api.Task, error) {
+	s.lastDelete = [2]bool{deleteQueue, purge}
 	t, ok := s.tasks[id]
 	if !ok {
 		return api.Task{}, api.ErrNotFound(id)
