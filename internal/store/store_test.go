@@ -177,3 +177,21 @@ func TestGet(t *testing.T) {
 		t.Fatalf("err = %v, want MessageNotFoundError", err)
 	}
 }
+
+func TestOpenCreatesTimestampIndex(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.sqlite")
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	// Reopening an existing store must be idempotent.
+	s, err = store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if !s.HasIndex("event_timestamp") {
+		t.Fatal("event_timestamp index missing")
+	}
+}
