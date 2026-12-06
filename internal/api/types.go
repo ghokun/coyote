@@ -61,9 +61,9 @@ type Message struct {
 	ID            int64  `json:"id"`
 	Timestamp     string `json:"timestamp"`
 	Exchange      string `json:"exchange"`
-	RoutingKey    string `json:"routing_key"`
-	CorrelationID string `json:"correlation_id"`
-	ReplyTo       string `json:"reply_to"`
+	RoutingKey    string `json:"routingKey"`
+	CorrelationID string `json:"correlationId"`
+	ReplyTo       string `json:"replyTo"`
 	Headers       string `json:"headers"`
 	Body          string `json:"body"`
 }

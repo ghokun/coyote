@@ -100,9 +100,9 @@ func NewHandler(s TaskService, onShutdown func()) http.Handler {
 			Offset: offset,
 			Filter: api.MessageFilter{
 				Exchange:      q.Get("exchange"),
-				RoutingKey:    q.Get("routing_key"),
-				CorrelationID: q.Get("correlation_id"),
-				ReplyTo:       q.Get("reply_to"),
+				RoutingKey:    q.Get("routingKey"),
+				CorrelationID: q.Get("correlationId"),
+				ReplyTo:       q.Get("replyTo"),
 				Headers:       q.Get("headers"),
 				Body:          q.Get("body"),
 			},
