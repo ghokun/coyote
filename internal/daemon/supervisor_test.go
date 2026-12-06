@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -104,9 +105,9 @@ func TestLifecycleTransitions(t *testing.T) {
 func TestFailingTaskDoesNotKillSiblings(t *testing.T) {
 	// Regression test for the review finding: a task whose runner returns an
 	// error must be marked failed without affecting other tasks (no log.Fatal).
-	calls := 0
+	var calls atomic.Int32
 	s := openWithRunner(t, func(ctx context.Context, spec consume.Spec, hooks consume.Hooks) error {
-		calls++
+		calls.Add(1)
 		if strings.Contains(spec.Queue, "bad") {
 			return errConflictForTest("boom: storage unavailable")
 		}
@@ -138,8 +139,8 @@ func TestFailingTaskDoesNotKillSiblings(t *testing.T) {
 	if g.Status != api.StatusRunning {
 		t.Fatalf("sibling status = %s, want running", g.Status)
 	}
-	if calls < 2 {
-		t.Fatalf("expected both runners invoked, calls=%d", calls)
+	if n := calls.Load(); n < 2 {
+		t.Fatalf("expected both runners invoked, calls=%d", n)
 	}
 }
 
