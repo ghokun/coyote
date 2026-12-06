@@ -7,6 +7,7 @@ import (
 	"time"
 
 	failed "github.com/ghokun/coyote/error"
+	"github.com/ghokun/coyote/internal/store"
 	amqp "github.com/rabbitmq/amqp091-go"
 	_ "modernc.org/sqlite"
 )
@@ -126,7 +127,7 @@ func runOnce(ctx context.Context, spec Spec, queueName string, persistent bool, 
 	var db *sql.DB
 	var insert *sql.Stmt
 	if spec.Store != "" {
-		db, err = sql.Open("sqlite", spec.Store+"?_txlock=exclusive&mode=rwc")
+		db, err = sql.Open("sqlite", store.WriteDSN(spec.Store))
 		if err != nil {
 			return failed.Because("failed to open store:", err)
 		}

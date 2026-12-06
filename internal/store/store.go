@@ -9,6 +9,21 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// WriteDSN opens path read-write for the daemon's single writer. WAL lets the
+// API read the store while the writer is inserting; busy_timeout makes any
+// remaining lock contention wait instead of failing with SQLITE_BUSY.
+func WriteDSN(path string) string {
+	return path + "?_txlock=exclusive&mode=rwc&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+}
+
+// ReadDSN opens path read-only for the API.
+func ReadDSN(path string) string {
+	return path + "?mode=ro&_pragma=busy_timeout(5000)"
+}
+
+// SidecarFiles lists the WAL files SQLite keeps next to a store.
+func SidecarFiles(path string) []string { return []string{path + "-wal", path + "-shm"} }
+
 const schema = `CREATE TABLE IF NOT EXISTS event
 (
   "id"             INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
@@ -35,7 +50,7 @@ type Store struct {
 
 // Open creates/opens path (mode=rwc) and ensures the schema.
 func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", path+"?_txlock=exclusive&mode=rwc")
+	db, err := sql.Open("sqlite", WriteDSN(path))
 	if err != nil {
 		return nil, failed.Because("failed to open store:", err)
 	}
@@ -184,7 +199,7 @@ func joinConds(conds []string) string {
 
 // QueryFile is a convenience for the daemon: open read-only, query, close.
 func QueryFile(path string, q api.MessagesQuery) (int, []api.Message, error) {
-	db, err := sql.Open("sqlite", path+"?mode=ro")
+	db, err := sql.Open("sqlite", ReadDSN(path))
 	if err != nil {
 		return 0, nil, failed.Because("failed to open store for reading:", err)
 	}
@@ -195,7 +210,7 @@ func QueryFile(path string, q api.MessagesQuery) (int, []api.Message, error) {
 
 // GetFile is a convenience for the daemon: open read-only, fetch one, close.
 func GetFile(path string, id int64) (api.Message, error) {
-	db, err := sql.Open("sqlite", path+"?mode=ro")
+	db, err := sql.Open("sqlite", ReadDSN(path))
 	if err != nil {
 		return api.Message{}, failed.Because("failed to open store for reading:", err)
 	}

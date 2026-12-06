@@ -195,3 +195,52 @@ func TestOpenCreatesTimestampIndex(t *testing.T) {
 		t.Fatal("event_timestamp index missing")
 	}
 }
+
+// The API reads the store while the daemon is writing to it; that must never
+// surface SQLITE_BUSY as an error.
+func TestConcurrentReadWhileWriting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.sqlite")
+	w, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 500; i++ {
+			if err := w.Insert("ex", "rk", "c", "r", "{}", "body"); err != nil {
+				t.Errorf("insert %d: %v", i, err)
+				return
+			}
+		}
+	}()
+	reads := 0
+	for {
+		select {
+		case <-done:
+			if reads == 0 {
+				t.Fatal("never managed a read")
+			}
+			total, _, err := store.QueryFile(path, api.MessagesQuery{Limit: 1})
+			if err != nil || total != 500 {
+				t.Fatalf("final total = %d, %v", total, err)
+			}
+			return
+		default:
+			if _, _, err := store.QueryFile(path, api.MessagesQuery{Limit: 10}); err != nil {
+				t.Fatalf("read during write: %v", err)
+			}
+			if _, err := store.GetFile(path, 1); err != nil && !isNotFound(err) {
+				t.Fatalf("get during write: %v", err)
+			}
+			reads++
+		}
+	}
+}
+
+func isNotFound(err error) bool {
+	var nf *api.MessageNotFoundError
+	return errors.As(err, &nf)
+}
