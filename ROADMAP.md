@@ -11,12 +11,15 @@ to `exchange=routingKey` pairs, consumes, prints, and optionally stores
 messages in SQLite. On `main` it still runs as one foreground `urfave/cli/v3`
 `Action` (`coyote.go`) that ends on `Ctrl-C`.
 
-Work already in flight against this roadmap:
+Work in flight against this roadmap (a stack of small PRs; #170 and #171 were
+closed and re-split):
 
-| PR / issue | What | State |
+| PRs | What | State |
 |---|---|---|
-| #170 | Daemon + CLI (Phase 1 below) | open, implemented |
-| #171 | Substring filters on `fetch` | open, stacked on #170 |
+| #178-#186 | Phase 1: daemon + CLI, split into paths, api, store, consume, connect, ipc, daemon, CLI, fetch filters | open |
+| #187-#196 | Phase 2: `/v1` contract (camelCase, error codes, validation, `queue=`, message by id, healthz/status, OpenAPI, version skew) | open |
+| #197-#201 | Phase 3: limits, bearer token, Host check, TCP listener, CLI over TCP | open |
+| #202-#204 | Phase 4: CI, contract/security tests, README | open |
 | #167 | Replace Godog with plain Go tests | issue |
 | #165 | RabbitMQ integration tests (testcontainers) | issue |
 | #156 | Credentials in `--url` visible in `ps` | issue |
@@ -189,26 +192,28 @@ is off by default and needs its own protection when enabled;
 
 ## Phases
 
-**Phase 1: Daemon + CLI** (#170, #171)
+**Phase 1: Daemon + CLI** (#178-#186)
 Package split, socket + auto-start, supervisor with error isolation, all CLI
 verbs, auth extraction, queue lifecycle, per-task store, fetch filters.
-Exit: #170 and #171 merged.
+Exit: stack merged.
 
-**Phase 2: HTTP API v1 contract**
+**Phase 2: HTTP API v1 contract** (#187-#196)
 camelCase `Message`, structured error codes, input validation and limits,
 `queue=keep|delete`, `GET /messages/{msgId}`, `/v1/healthz`, richer
-`/v1/status`, `api/openapi.yaml` + route/spec consistency test, CLI version
-skew warning.
+`/v1/status`, `?status=` filter, `api/openapi.yaml` + route/spec consistency
+test, CLI version skew warning, `timestamp` index.
 Exit: OpenAPI spec reviewed; contract tests green.
 
-**Phase 3: Loopback TCP listener**
+**Phase 3: Loopback TCP listener** (#197-#201)
 Opt-in `--api-addr`, bearer token, Host check, timeouts and body limits,
-`daemon status` shows the listener address.
+`daemon status` shows the listener address, `COYOTE_HOST` for the CLI.
 Exit: every CLI operation works over TCP with the token; security tests green.
 
-**Phase 4: Release 1.0.0**
-README (CLI, API, security model), GoReleaser check, deprecation notice for
-bare flags, `/v1` frozen.
+**Phase 4: Release 1.0.0** (#202-#204 done; the rest is the release itself)
+Done in PRs: README (CLI, API, security model), CI runs all packages and
+`goreleaser check`, bare-flag deprecation warning (from Phase 1).
+Left for the maintainer: review the OpenAPI spec, tag `v1.0.0`, and treat
+`/v1` as frozen from that tag on (additive changes only).
 
 **Later (post-1.0):** central messages DB, SSE for `logs -f` and live message
 streaming, daemon-hosted OAuth and token refresh, log rotation, Windows named
