@@ -140,9 +140,9 @@ func (c *Client) Messages(id string, q api.MessagesQuery) (api.MessagesResponse,
 		}
 	}
 	setFilter("exchange", q.Filter.Exchange)
-	setFilter("routing_key", q.Filter.RoutingKey)
-	setFilter("correlation_id", q.Filter.CorrelationID)
-	setFilter("reply_to", q.Filter.ReplyTo)
+	setFilter("routingKey", q.Filter.RoutingKey)
+	setFilter("correlationId", q.Filter.CorrelationID)
+	setFilter("replyTo", q.Filter.ReplyTo)
 	setFilter("headers", q.Filter.Headers)
 	setFilter("body", q.Filter.Body)
 	return r, c.do(http.MethodGet, "/v1/tasks/"+id+"/messages", params, nil, &r)
