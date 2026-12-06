@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 
@@ -214,7 +215,7 @@ func runConsume(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	task, err := ipc.NewClient().CreateTask(api.CreateTaskRequest{
+	task, err := newClient().CreateTask(api.CreateTaskRequest{
 		URL:         rawURL,
 		OAuth:       cmd.Bool("oauth"),
 		RedirectURL: cmd.String("redirect-url"),
@@ -319,7 +320,7 @@ func lifecycleCommand(name, usage string) *cli.Command {
 			if err != nil {
 				return err
 			}
-			task, err := ipc.NewClient().Action(id, name)
+			task, err := newClient().Action(id, name)
 			if err != nil {
 				return err
 			}
@@ -330,7 +331,7 @@ func lifecycleCommand(name, usage string) *cli.Command {
 }
 
 func runList(_ context.Context, cmd *cli.Command) error {
-	tasks, err := ipc.NewClient().List()
+	tasks, err := newClient().List()
 	if err != nil {
 		return hintDaemon(err)
 	}
@@ -356,7 +357,7 @@ func runRm(_ context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	client := ipc.NewClient()
+	client := newClient()
 	task, err := client.Get(id)
 	if err != nil {
 		return hintDaemon(err)
@@ -384,7 +385,7 @@ func runLogs(_ context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	lines, err := ipc.NewClient().Logs(id, int(cmd.Int("tail")))
+	lines, err := newClient().Logs(id, int(cmd.Int("tail")))
 	if err != nil {
 		return hintDaemon(err)
 	}
@@ -407,7 +408,7 @@ func runFetch(_ context.Context, cmd *cli.Command) error {
 		Headers:       cmd.String("headers"),
 		Body:          cmd.String("body"),
 	}
-	resp, err := ipc.NewClient().Messages(id, api.MessagesQuery{
+	resp, err := newClient().Messages(id, api.MessagesQuery{
 		Limit:  int(cmd.Int("limit")),
 		Offset: int(cmd.Int("offset")),
 		Filter: filter,
@@ -462,7 +463,7 @@ func runDaemonStop(_ context.Context, _ *cli.Command) error {
 		fmt.Println("Daemon is not running.")
 		return nil
 	}
-	if err := ipc.NewClient().Shutdown(); err != nil {
+	if err := newClient().Shutdown(); err != nil {
 		return err
 	}
 	fmt.Println("Daemon stopped.")
@@ -474,7 +475,7 @@ func runDaemonStatus(_ context.Context, _ *cli.Command) error {
 		fmt.Println("Daemon is not running.")
 		return nil
 	}
-	tasks, err := ipc.NewClient().List()
+	tasks, err := newClient().List()
 	if err != nil {
 		return err
 	}
@@ -494,7 +495,7 @@ func resolveTaskID(cmd *cli.Command) (string, error) {
 			return "", failed.Because("task id is required", nil)
 		}
 	}
-	tasks, err := ipc.NewClient().List()
+	tasks, err := newClient().List()
 	if err != nil {
 		return "", hintDaemon(err)
 	}
@@ -547,6 +548,22 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+var skewOnce sync.Once
+
+// newClient returns a daemon client and, once per invocation, warns on stderr
+// when the daemon was started by a different coyote version.
+func newClient() *ipc.Client {
+	c := ipc.NewClient()
+	skewOnce.Do(func() {
+		if st, err := c.Status(); err == nil {
+			if msg := ipc.VersionSkew(st.Version, Version); msg != "" {
+				fmt.Fprintln(os.Stderr, "warning: "+msg)
+			}
+		}
+	})
+	return c
 }
 
 func hintDaemon(err error) error {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -187,4 +188,15 @@ func Probe() bool {
 	c := NewClient()
 	c.http.Timeout = 2 * time.Second
 	return c.do(http.MethodGet, "/v1/healthz", nil, nil, nil, http.StatusNoContent) == nil
+}
+
+// VersionSkew returns a warning when the daemon and the CLI are different
+// builds, or "" when they match or either is an unversioned dev build.
+func VersionSkew(daemonVersion, clientVersion string) string {
+	if daemonVersion == "" || daemonVersion == clientVersion ||
+		daemonVersion == "development" || clientVersion == "development" {
+		return ""
+	}
+	return fmt.Sprintf("daemon is version %s but this CLI is %s; run 'coyote daemon stop' to restart it with the current binary",
+		daemonVersion, clientVersion)
 }
