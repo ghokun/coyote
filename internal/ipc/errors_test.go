@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ghokun/coyote/internal/api"
 	"github.com/ghokun/coyote/internal/ipc"
@@ -32,7 +34,7 @@ func TestErrorEnvelopeCodes(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			h := ipc.NewHandler(errService{newStub(), c.err}, nil)
+			h := ipc.NewHandler(errService{newStub(), c.err}, ipc.Config{})
 			rec := do(t, h, http.MethodPost, "/v1/tasks", api.CreateTaskRequest{})
 			if rec.Code != c.status {
 				t.Fatalf("status = %d, want %d", rec.Code, c.status)
@@ -52,7 +54,7 @@ func TestErrorEnvelopeCodes(t *testing.T) {
 }
 
 func TestQueryParamValidation(t *testing.T) {
-	h := ipc.NewHandler(newStub(), nil)
+	h := ipc.NewHandler(newStub(), ipc.Config{})
 	do(t, h, http.MethodPost, "/v1/tasks", api.CreateTaskRequest{URL: "amqps://u@h", Exchanges: map[string]string{"e": "#"}})
 	bad := []string{
 		"/v1/tasks/task-1/messages?limit=abc",
@@ -96,7 +98,7 @@ func TestDeleteQueueParam(t *testing.T) {
 	}
 	for _, c := range cases {
 		stub := newStub()
-		h := ipc.NewHandler(stub, nil)
+		h := ipc.NewHandler(stub, ipc.Config{})
 		do(t, h, http.MethodPost, "/v1/tasks", api.CreateTaskRequest{URL: "amqps://u@h", Exchanges: map[string]string{"e": "#"}})
 		rec := do(t, h, http.MethodDelete, "/v1/tasks/task-1"+c.query, nil)
 		if rec.Code != c.status {
@@ -109,7 +111,7 @@ func TestDeleteQueueParam(t *testing.T) {
 }
 
 func TestMessageByID(t *testing.T) {
-	h := ipc.NewHandler(newStub(), nil)
+	h := ipc.NewHandler(newStub(), ipc.Config{})
 	do(t, h, http.MethodPost, "/v1/tasks", api.CreateTaskRequest{URL: "amqps://u@h", Exchanges: map[string]string{"e": "#"}})
 	cases := []struct {
 		path   string
@@ -135,5 +137,22 @@ func TestMessageByID(t *testing.T) {
 				t.Errorf("%s: code = %q, want %q", c.path, env.Error.Code, c.code)
 			}
 		}
+	}
+}
+
+func TestStatusAndHealthz(t *testing.T) {
+	started := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	h := ipc.NewHandler(newStub(), ipc.Config{Version: "1.2.3", SocketPath: "/run/coyote.sock", StartedAt: started})
+	rec := do(t, h, http.MethodGet, "/v1/healthz", nil)
+	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+		t.Fatalf("healthz = %d %q, want 204 empty", rec.Code, rec.Body.String())
+	}
+	rec = do(t, h, http.MethodGet, "/v1/status", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	want := `{"version":"1.2.3","startedAt":"2026-12-06T12:00:00Z","taskCount":0,"socketPath":"/run/coyote.sock"}`
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 }
