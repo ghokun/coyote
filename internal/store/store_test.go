@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 
@@ -149,5 +150,30 @@ func TestQueryFilterLiteralWildcards(t *testing.T) {
 	}
 	if total != 0 {
 		t.Fatalf("total = %d, want 0 (no literal match)", total)
+	}
+}
+
+func TestGet(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.sqlite")
+	s, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Insert("ex", "rk", "cid", "rt", "{}", "body"); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+
+	m, err := store.GetFile(path, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.ID != 1 || m.Exchange != "ex" || m.CorrelationID != "cid" || m.Body != "body" {
+		t.Fatalf("unexpected message: %+v", m)
+	}
+	_, err = store.GetFile(path, 99)
+	var nf *api.MessageNotFoundError
+	if !errors.As(err, &nf) || nf.ID != 99 {
+		t.Fatalf("err = %v, want MessageNotFoundError", err)
 	}
 }

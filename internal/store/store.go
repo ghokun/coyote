@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 
 	failed "github.com/ghokun/coyote/error"
 	"github.com/ghokun/coyote/internal/api"
@@ -79,8 +80,7 @@ func (s *Store) Query(q api.MessagesQuery) (total int, msgs []api.Message, err e
 	if err := s.db.QueryRow(countSQL, args...).Scan(&total); err != nil {
 		return 0, nil, failed.Because("failed to count events:", err)
 	}
-	pageSQL := `SELECT id, timestamp, exchange, routing_key, correlation_id, reply_to, headers, body
-		FROM event` + where + ` ORDER BY id ASC LIMIT ? OFFSET ?`
+	pageSQL := selectCols + where + ` ORDER BY id ASC LIMIT ? OFFSET ?`
 	args = append(args, limit, offset)
 	rows, err := s.db.Query(pageSQL, args...)
 	if err != nil {
@@ -89,20 +89,44 @@ func (s *Store) Query(q api.MessagesQuery) (total int, msgs []api.Message, err e
 	defer func() { _ = rows.Close() }()
 	msgs = []api.Message{}
 	for rows.Next() {
-		var m api.Message
-		var ts sql.NullString
-		var ex, rk, cid, rt, hd, body sql.NullString
-		if err := rows.Scan(&m.ID, &ts, &ex, &rk, &cid, &rt, &hd, &body); err != nil {
-			return 0, nil, failed.Because("failed to scan event:", err)
+		m, err := scanMessage(rows)
+		if err != nil {
+			return 0, nil, err
 		}
-		m.Timestamp, m.Exchange, m.RoutingKey = ts.String, ex.String, rk.String
-		m.CorrelationID, m.ReplyTo, m.Headers, m.Body = cid.String, rt.String, hd.String, body.String
 		msgs = append(msgs, m)
 	}
 	if err := rows.Err(); err != nil {
 		return 0, nil, failed.Because("failed to iterate events:", err)
 	}
 	return total, msgs, nil
+}
+
+const selectCols = `SELECT id, timestamp, exchange, routing_key, correlation_id, reply_to, headers, body FROM event`
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scanMessage(sc scanner) (api.Message, error) {
+	var m api.Message
+	var ts, ex, rk, cid, rt, hd, body sql.NullString
+	if err := sc.Scan(&m.ID, &ts, &ex, &rk, &cid, &rt, &hd, &body); err != nil {
+		return api.Message{}, failed.Because("failed to scan event:", err)
+	}
+	m.Timestamp, m.Exchange, m.RoutingKey = ts.String, ex.String, rk.String
+	m.CorrelationID, m.ReplyTo, m.Headers, m.Body = cid.String, rt.String, hd.String, body.String
+	return m, nil
+}
+
+// Get returns one message by id, or api.ErrMessageNotFound.
+func (s *Store) Get(id int64) (api.Message, error) {
+	row := s.db.QueryRow(selectCols+` WHERE id = ?`, id)
+	m, err := scanMessage(row)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return api.Message{}, api.ErrMessageNotFound(id)
+		}
+		return api.Message{}, err
+	}
+	return m, nil
 }
 
 func (s *Store) Close() error {
@@ -159,4 +183,14 @@ func QueryFile(path string, q api.MessagesQuery) (int, []api.Message, error) {
 	defer func() { _ = db.Close() }()
 	s := &Store{db: db}
 	return s.Query(q)
+}
+
+// GetFile is a convenience for the daemon: open read-only, fetch one, close.
+func GetFile(path string, id int64) (api.Message, error) {
+	db, err := sql.Open("sqlite", path+"?mode=ro")
+	if err != nil {
+		return api.Message{}, failed.Because("failed to open store for reading:", err)
+	}
+	defer func() { _ = db.Close() }()
+	return (&Store{db: db}).Get(id)
 }
