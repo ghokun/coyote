@@ -15,6 +15,7 @@ const (
 	CodeNoStore           = "no_store"
 	CodeMessageNotFound   = "message_not_found"
 	CodeUnauthorized      = "unauthorized"
+	CodeForbidden         = "forbidden"
 	CodeInternal          = "internal"
 )
 

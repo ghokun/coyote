@@ -305,6 +305,6 @@ components:
             code:
               type: string
               description: Stable code. New codes may be added in /v1.
-              enum: [task_not_found, message_not_found, illegal_transition, invalid_argument, no_store, unauthorized, internal]
+              enum: [task_not_found, message_not_found, illegal_transition, invalid_argument, no_store, unauthorized, forbidden, internal]
             message: { type: string }
             cause: { type: string }
