@@ -136,3 +136,20 @@ Run `coyote daemon stop` first if a daemon is already running; the setting is re
   - No CORS headers are sent and cookies are not used, so a web page cannot read responses or forge authenticated requests; creating a task also requires `Content-Type: application/json`.
   - A non-loopback address is refused unless you also pass `--api-allow-remote`, and the daemon logs a warning. The API is plain HTTP, so put TLS in front of it if you do this.
 - **Secrets.** A password is sent once, in the request body, and held in the daemon's memory only. It is never written to disk and never returned by the API: task URLs are always redacted. After a daemon restart, running and paused tasks come back `failed` (the password is gone) and must be re-submitted with `consume`.
+
+## Development
+
+```shell
+go test ./...                       # unit, contract and security tests; no broker needed
+```
+
+Integration tests run against a real RabbitMQ that you provide (no container library is used):
+
+```shell
+docker run --rm -p 5672:5672 -p 15672:15672 rabbitmq:4-management
+COYOTE_TEST_AMQP_URL=amqp://guest:guest@localhost:5672/ \
+COYOTE_TEST_AMQP_MGMT_URL=http://localhost:15672 \
+  go test -tags integration ./internal/integration/...
+```
+
+The tests skip when `COYOTE_TEST_AMQP_URL` is unset. `COYOTE_TEST_AMQP_MGMT_URL` is only needed by the reconnect test, which closes broker connections through the management API. CI runs them against a `rabbitmq:4-management` service container (`.github/workflows/integration.yml`).
