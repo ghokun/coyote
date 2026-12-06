@@ -19,7 +19,7 @@ import (
 // Serve runs the daemon in the current process: it opens the supervisor,
 // binds the unix socket, serves the IPC API, and blocks until SIGINT/SIGTERM
 // or POST /v1/shutdown. It cleans up the socket and pidfile on exit.
-func Serve() error {
+func Serve(version string) error {
 	if err := paths.EnsureConfigDir(); err != nil {
 		return failed.Because("failed to create config dir:", err)
 	}
@@ -35,11 +35,16 @@ func Serve() error {
 
 	shutdownCh := make(chan struct{})
 	var shutdownOnce = make(chan struct{}, 1)
-	srv := &http.Server{Handler: ipc.NewHandler(sup, func() {
-		select {
-		case shutdownOnce <- struct{}{}:
-		default:
-		}
+	srv := &http.Server{Handler: ipc.NewHandler(sup, ipc.Config{
+		Version:    version,
+		SocketPath: paths.SocketPath(),
+		StartedAt:  time.Now().UTC(),
+		OnShutdown: func() {
+			select {
+			case shutdownOnce <- struct{}{}:
+			default:
+			}
+		},
 	})}
 
 	ln, err := net.Listen("unix", paths.SocketPath())

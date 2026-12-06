@@ -448,7 +448,7 @@ func runFetch(_ context.Context, cmd *cli.Command) error {
 
 func runDaemonStart(_ context.Context, cmd *cli.Command) error {
 	if cmd.Bool("foreground") {
-		return daemon.Serve()
+		return daemon.Serve(Version)
 	}
 	if err := ipc.EnsureRunning(); err != nil {
 		return err

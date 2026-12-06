@@ -139,6 +139,14 @@ const (
 	QueueDelete = "delete"
 )
 
+// Status is GET /v1/status.
+type Status struct {
+	Version    string    `json:"version"`
+	StartedAt  time.Time `json:"startedAt"`
+	TaskCount  int       `json:"taskCount"`
+	SocketPath string    `json:"socketPath"`
+}
+
 type TasksResponse struct {
 	Tasks []Task `json:"tasks"`
 }

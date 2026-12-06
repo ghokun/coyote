@@ -117,7 +117,7 @@ func do(t *testing.T, h http.Handler, method, path string, body any) *httptest.R
 }
 
 func TestCreateAndGet(t *testing.T) {
-	h := ipc.NewHandler(newStub(), nil)
+	h := ipc.NewHandler(newStub(), ipc.Config{})
 	rec := do(t, h, http.MethodPost, "/v1/tasks", api.CreateTaskRequest{URL: "amqps://u:p@host", Exchanges: map[string]string{"e": "#"}})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("code = %d, body = %s", rec.Code, rec.Body.String())
@@ -136,7 +136,7 @@ func TestCreateAndGet(t *testing.T) {
 }
 
 func TestStatusCodes(t *testing.T) {
-	h := ipc.NewHandler(newStub(), nil)
+	h := ipc.NewHandler(newStub(), ipc.Config{})
 	if rec := do(t, h, http.MethodPost, "/v1/tasks", api.CreateTaskRequest{}); rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad create code = %d", rec.Code)
 	}
@@ -144,7 +144,7 @@ func TestStatusCodes(t *testing.T) {
 		t.Fatalf("missing code = %d", rec.Code)
 	}
 	stub := newStub()
-	h2 := ipc.NewHandler(stub, nil)
+	h2 := ipc.NewHandler(stub, ipc.Config{})
 	do(t, h2, http.MethodPost, "/v1/tasks", api.CreateTaskRequest{URL: "amqps://u@h", Exchanges: map[string]string{"e": "#"}})
 	// Pause a freshly created (running) task: need running status; stub creates running.
 	if rec := do(t, h2, http.MethodPost, "/v1/tasks/task-1/pause", nil); rec.Code != http.StatusOK {
@@ -158,7 +158,7 @@ func TestStatusCodes(t *testing.T) {
 
 func TestMessagesFilterPassthrough(t *testing.T) {
 	stub := newStub()
-	h := ipc.NewHandler(stub, nil)
+	h := ipc.NewHandler(stub, ipc.Config{})
 	do(t, h, http.MethodPost, "/v1/tasks", api.CreateTaskRequest{URL: "amqps://u@h", Exchanges: map[string]string{"e": "#"}})
 	rec := do(t, h, http.MethodGet, "/v1/tasks/task-1/messages?exchange=none", nil)
 	if rec.Code != http.StatusOK {
@@ -179,8 +179,8 @@ func TestMessagesFilterPassthrough(t *testing.T) {
 
 func TestShutdownHook(t *testing.T) {
 	called := make(chan struct{}, 1)
-	h := ipc.NewHandler(newStub(), func() { called <- struct{}{} })
-	if rec := do(t, h, http.MethodPost, "/v1/shutdown", nil); rec.Code != http.StatusOK {
+	h := ipc.NewHandler(newStub(), ipc.Config{OnShutdown: func() { called <- struct{}{} }})
+	if rec := do(t, h, http.MethodPost, "/v1/shutdown", nil); rec.Code != http.StatusAccepted {
 		t.Fatalf("code = %d", rec.Code)
 	}
 	deadline := time.Now().Add(2 * time.Second)

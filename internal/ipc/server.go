@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/ghokun/coyote/internal/api"
 )
@@ -25,10 +26,18 @@ type TaskService interface {
 	Logs(id string, tail int) ([]string, error)
 }
 
+// Config carries daemon facts the handler reports and the shutdown hook.
+type Config struct {
+	Version    string
+	SocketPath string
+	StartedAt  time.Time
+	// OnShutdown is invoked (in a goroutine, after the response is written)
+	// when POST /v1/shutdown arrives; the serve loop performs graceful teardown.
+	OnShutdown func()
+}
+
 // NewHandler wires a TaskService to HTTP-over-Unix-socket routes.
-// onShutdown is invoked (in a goroutine, after the response is written) when
-// POST /v1/shutdown arrives; the serve loop performs graceful teardown.
-func NewHandler(s TaskService, onShutdown func()) http.Handler {
+func NewHandler(s TaskService, cfg Config) http.Handler {
 	mux := http.NewServeMux()
 	writeErr := func(w http.ResponseWriter, err error) {
 		code, status := api.Classify(err)
@@ -64,7 +73,15 @@ func NewHandler(s TaskService, onShutdown func()) http.Handler {
 		writeJSON(w, http.StatusOK, api.TasksResponse{Tasks: withEmpty(s.List())})
 	})
 	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "tasks": len(s.List())})
+		writeJSON(w, http.StatusOK, api.Status{
+			Version:    cfg.Version,
+			StartedAt:  cfg.StartedAt,
+			TaskCount:  len(s.List()),
+			SocketPath: cfg.SocketPath,
+		})
+	})
+	mux.HandleFunc("GET /v1/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		task, ok := s.Get(r.PathValue("id"))
@@ -170,9 +187,9 @@ func NewHandler(s TaskService, onShutdown func()) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]any{"lines": lines})
 	})
 	mux.HandleFunc("POST /v1/shutdown", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-		if onShutdown != nil {
-			go onShutdown()
+		w.WriteHeader(http.StatusAccepted)
+		if cfg.OnShutdown != nil {
+			go cfg.OnShutdown()
 		}
 	})
 	return mux

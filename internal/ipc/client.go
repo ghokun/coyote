@@ -172,15 +172,19 @@ func (c *Client) Logs(id string, tail int) ([]string, error) {
 	return r.Lines, nil
 }
 
+// Status returns the daemon's GET /v1/status.
+func (c *Client) Status() (api.Status, error) {
+	var st api.Status
+	return st, c.do(http.MethodGet, "/v1/status", nil, nil, &st)
+}
+
 func (c *Client) Shutdown() error {
-	var r map[string]any
-	return c.do(http.MethodPost, "/v1/shutdown", nil, nil, &r)
+	return c.do(http.MethodPost, "/v1/shutdown", nil, nil, nil, http.StatusAccepted)
 }
 
 // Probe reports whether a daemon answers on the socket.
 func Probe() bool {
 	c := NewClient()
 	c.http.Timeout = 2 * time.Second
-	var r map[string]any
-	return c.do(http.MethodGet, "/v1/status", nil, nil, &r) == nil
+	return c.do(http.MethodGet, "/v1/healthz", nil, nil, nil, http.StatusNoContent) == nil
 }
