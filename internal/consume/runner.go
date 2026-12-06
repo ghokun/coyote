@@ -100,7 +100,7 @@ func runOnce(ctx context.Context, spec Spec, queueName string, persistent bool, 
 	}
 	defer func() { _ = ch.Close() }()
 
-	q, err := ch.QueueDeclare(queueName, false, !persistent, !persistent, false, nil)
+	q, err := ch.QueueDeclare(queueName, persistent, !persistent, !persistent, false, nil)
 	if err != nil {
 		return failed.Because("failed to declare a queue:", err)
 	}
