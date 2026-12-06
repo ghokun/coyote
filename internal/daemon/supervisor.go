@@ -363,8 +363,10 @@ func (s *Supervisor) Delete(id string, deleteQueue, purge bool) (api.Task, error
 		}
 	}
 	if purge && t.spec.Store != "" {
-		if err := os.Remove(t.spec.Store); err != nil && !os.IsNotExist(err) {
-			warnings = append(warnings, "purge failed: "+err.Error())
+		for _, f := range append([]string{t.spec.Store}, store.SidecarFiles(t.spec.Store)...) {
+			if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+				warnings = append(warnings, "purge failed: "+err.Error())
+			}
 		}
 	}
 	snap := toAPI(t)
