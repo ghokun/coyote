@@ -156,3 +156,24 @@ func TestStatusAndHealthz(t *testing.T) {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 }
+
+func TestListStatusFilter(t *testing.T) {
+	stub := newStub()
+	h := ipc.NewHandler(stub, ipc.Config{})
+	do(t, h, http.MethodPost, "/v1/tasks", api.CreateTaskRequest{URL: "amqps://u@h", Exchanges: map[string]string{"e": "#"}})
+	count := func(query string) (int, int) {
+		rec := do(t, h, http.MethodGet, "/v1/tasks"+query, nil)
+		var resp api.TasksResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+		return rec.Code, len(resp.Tasks)
+	}
+	if code, n := count("?status=running"); code != 200 || n != 1 {
+		t.Errorf("running: %d, %d tasks", code, n)
+	}
+	if code, n := count("?status=stopped"); code != 200 || n != 0 {
+		t.Errorf("stopped: %d, %d tasks", code, n)
+	}
+	if code, _ := count("?status=bogus"); code != 400 {
+		t.Errorf("bogus: %d, want 400", code)
+	}
+}

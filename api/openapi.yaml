@@ -34,6 +34,11 @@ paths:
     get:
       summary: List tasks
       operationId: listTasks
+      parameters:
+        - name: status
+          in: query
+          description: Only tasks in this status.
+          schema: { type: string, enum: [running, paused, stopped, failed] }
       responses:
         "200":
           description: All tasks
@@ -46,6 +51,7 @@ paths:
                   tasks:
                     type: array
                     items: { $ref: "#/components/schemas/Task" }
+        "400": { $ref: "#/components/responses/Error" }
     post:
       summary: Create and start a task
       operationId: createTask
