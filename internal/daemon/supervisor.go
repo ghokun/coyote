@@ -122,10 +122,10 @@ func (s *Supervisor) saveLocked(t *managedTask) error {
 // Create validates req, persists a redacted spec, and starts the task.
 func (s *Supervisor) Create(req api.CreateTaskRequest) (api.Task, error) {
 	if strings.TrimSpace(req.URL) == "" {
-		return api.Task{}, failed.Because("url is required", nil)
+		return api.Task{}, api.ErrBadRequest("url is required")
 	}
 	if len(req.Exchanges) == 0 {
-		return api.Task{}, failed.Because("at least one exchange is required", nil)
+		return api.Task{}, api.ErrBadRequest("at least one exchange is required")
 	}
 	redacted, secret := api.SplitSecret(req.URL)
 	if req.Password != "" {
@@ -336,7 +336,7 @@ func (s *Supervisor) Transition(id string, action string) (api.Task, error) {
 		s.startLocked(t)
 		return toAPI(t), s.saveLocked(t)
 	default:
-		return api.Task{}, failed.Because("unknown action "+action, nil)
+		return api.Task{}, api.ErrBadRequest("unknown action " + action)
 	}
 	return toAPI(t), s.saveLocked(t)
 }
@@ -393,7 +393,7 @@ func (s *Supervisor) Messages(id string, q api.MessagesQuery) (int, []api.Messag
 	storePath := t.spec.Store
 	s.mu.Unlock()
 	if storePath == "" {
-		return 0, nil, api.ErrBadRequest("task has no store configured")
+		return 0, nil, api.ErrNoStore(id)
 	}
 	return store.QueryFile(storePath, q)
 }

@@ -50,10 +50,18 @@ type Task struct {
 	Stats         TaskStats         `json:"stats"`
 }
 
-// ErrorEnvelope is the JSON error shape for all daemon endpoints.
+// ErrorEnvelope is the JSON error shape for all daemon endpoints:
+// {"error": {"code": "...", "message": "...", "cause": "..."}}.
 type ErrorEnvelope struct {
-	Error string `json:"error"`
-	Cause string `json:"cause,omitempty"`
+	Error ErrorBody `json:"error"`
+}
+
+// ErrorBody carries a stable Code (see Code* constants), a human-readable
+// Message and an optional Cause.
+type ErrorBody struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Cause   string `json:"cause,omitempty"`
 }
 
 // Message is one stored event row.
