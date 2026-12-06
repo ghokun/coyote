@@ -87,7 +87,21 @@ func build(s TaskService, cfg Config) (http.Handler, []string) {
 		writeJSON(w, http.StatusCreated, task)
 	})
 	handle("GET /v1/tasks", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, api.TasksResponse{Tasks: withEmpty(s.List())})
+		tasks := s.List()
+		if v := r.URL.Query().Get("status"); v != "" {
+			if !api.ValidStatus(api.TaskStatus(v)) {
+				writeErr(w, api.ErrBadRequest("status must be one of running, paused, stopped, failed"))
+				return
+			}
+			kept := tasks[:0:0]
+			for _, t := range tasks {
+				if t.Status == api.TaskStatus(v) {
+					kept = append(kept, t)
+				}
+			}
+			tasks = kept
+		}
+		writeJSON(w, http.StatusOK, api.TasksResponse{Tasks: withEmpty(tasks)})
 	})
 	handle("GET /v1/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, api.Status{

@@ -15,6 +15,15 @@ const (
 	StatusFailed  TaskStatus = "failed"
 )
 
+// ValidStatus reports whether s is a known task status.
+func ValidStatus(s TaskStatus) bool {
+	switch s {
+	case StatusRunning, StatusPaused, StatusStopped, StatusFailed:
+		return true
+	}
+	return false
+}
+
 // TaskStats holds runtime counters surfaced by list/get.
 type TaskStats struct {
 	ReceivedCount int64      `json:"receivedCount"`
