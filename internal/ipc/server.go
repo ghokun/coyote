@@ -2,8 +2,10 @@ package ipc
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -39,7 +41,25 @@ type Config struct {
 // NewHandler wires a TaskService to HTTP-over-Unix-socket routes.
 func NewHandler(s TaskService, cfg Config) http.Handler {
 	h, _ := build(s, cfg)
-	return h
+	return limitBodies(h)
+}
+
+// MaxBodyBytes caps request bodies on every listener.
+const MaxBodyBytes = 1 << 20 // 1 MiB
+
+func limitBodies(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isJSON reports whether the request declares an application/json body.
+func isJSON(r *http.Request) bool {
+	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return err == nil && mt == "application/json"
 }
 
 // Routes lists every registered route pattern ("METHOD /path"). The contract
@@ -74,9 +94,18 @@ func build(s TaskService, cfg Config) (http.Handler, []string) {
 	}
 
 	handle("POST /v1/tasks", func(w http.ResponseWriter, r *http.Request) {
+		if !isJSON(r) {
+			writeErr(w, api.ErrBadRequest("Content-Type must be application/json"))
+			return
+		}
 		var req api.CreateTaskRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, api.ErrBadRequest("invalid request body: "+err.Error()))
+			var tooBig *http.MaxBytesError
+			if errors.As(err, &tooBig) {
+				writeErr(w, api.ErrBadRequest(fmt.Sprintf("request body exceeds %d bytes", MaxBodyBytes)))
+				return
+			}
+			writeErr(w, api.ErrBadRequest("invalid request body"))
 			return
 		}
 		task, err := s.Create(req)

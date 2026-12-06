@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -175,5 +176,41 @@ func TestListStatusFilter(t *testing.T) {
 	}
 	if code, _ := count("?status=bogus"); code != 400 {
 		t.Errorf("bogus: %d, want 400", code)
+	}
+}
+
+func rawPost(t *testing.T, h http.Handler, contentType, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/v1/tasks", strings.NewReader(body))
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestCreateRequiresJSONContentType(t *testing.T) {
+	h := ipc.NewHandler(newStub(), ipc.Config{})
+	valid := `{"url":"amqps://u@h","exchanges":{"e":"#"}}`
+	for _, ct := range []string{"", "text/plain", "application/x-www-form-urlencoded"} {
+		if rec := rawPost(t, h, ct, valid); rec.Code != http.StatusBadRequest {
+			t.Errorf("Content-Type %q: status = %d, want 400", ct, rec.Code)
+		}
+	}
+	if rec := rawPost(t, h, "application/json; charset=utf-8", valid); rec.Code != http.StatusCreated {
+		t.Errorf("json with charset: status = %d, want 201", rec.Code)
+	}
+}
+
+func TestRequestBodyLimit(t *testing.T) {
+	h := ipc.NewHandler(newStub(), ipc.Config{})
+	big := `{"url":"` + strings.Repeat("a", ipc.MaxBodyBytes) + `"}`
+	rec := rawPost(t, h, "application/json", big)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "exceeds") {
+		t.Fatalf("body = %s", rec.Body.String())
 	}
 }
