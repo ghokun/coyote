@@ -2,8 +2,10 @@ package ipc
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/ghokun/coyote/internal/api"
@@ -90,8 +92,19 @@ func NewHandler(s TaskService, onShutdown func()) http.Handler {
 	})
 	mux.HandleFunc("GET /v1/tasks/{id}/messages", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		limit, _ := strconv.Atoi(q.Get("limit"))
-		offset, _ := strconv.Atoi(q.Get("offset"))
+		limit, err := intParam(q, "limit", 1, api.DefaultLimit)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		offset, err := intParam(q, "offset", 0, 0)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if limit > api.MaxLimit {
+			limit = api.MaxLimit
+		}
 		mq := api.MessagesQuery{
 			Limit:  limit,
 			Offset: offset,
@@ -112,7 +125,11 @@ func NewHandler(s TaskService, onShutdown func()) http.Handler {
 		writeJSON(w, http.StatusOK, api.MessagesResponse{Total: total, Messages: msgs})
 	})
 	mux.HandleFunc("GET /v1/tasks/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
-		tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
+		tail, err := intParam(r.URL.Query(), "tail", 1, api.DefaultTail)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
 		lines, err := s.Logs(r.PathValue("id"), tail)
 		if err != nil {
 			writeErr(w, err)
@@ -127,6 +144,24 @@ func NewHandler(s TaskService, onShutdown func()) http.Handler {
 		}
 	})
 	return mux
+}
+
+// intParam reads an optional integer query parameter. A missing parameter
+// yields def; a malformed value or one below min is an invalid_argument error
+// rather than silently becoming zero.
+func intParam(q url.Values, name string, min, def int) (int, error) {
+	raw := q.Get(name)
+	if raw == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, api.ErrBadRequest(name + " must be an integer")
+	}
+	if n < min {
+		return 0, api.ErrBadRequest(fmt.Sprintf("%s must be at least %d", name, min))
+	}
+	return n, nil
 }
 
 func withEmpty(tasks []api.Task) []api.Task {

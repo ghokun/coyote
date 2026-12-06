@@ -125,6 +125,13 @@ type MessagesQuery struct {
 	Filter MessageFilter
 }
 
+// Paging and log limits for GET /v1/tasks/{id}/messages and /logs.
+const (
+	DefaultLimit = 100  // messages per page when ?limit is omitted
+	MaxLimit     = 1000 // larger ?limit values are capped to this
+	DefaultTail  = 100  // log lines when ?tail is omitted
+)
+
 type TasksResponse struct {
 	Tasks []Task `json:"tasks"`
 }

@@ -50,3 +50,33 @@ func TestErrorEnvelopeCodes(t *testing.T) {
 		})
 	}
 }
+
+func TestQueryParamValidation(t *testing.T) {
+	h := ipc.NewHandler(newStub(), nil)
+	do(t, h, http.MethodPost, "/v1/tasks", api.CreateTaskRequest{URL: "amqps://u@h", Exchanges: map[string]string{"e": "#"}})
+	bad := []string{
+		"/v1/tasks/task-1/messages?limit=abc",
+		"/v1/tasks/task-1/messages?limit=0",
+		"/v1/tasks/task-1/messages?limit=-5",
+		"/v1/tasks/task-1/messages?offset=x",
+		"/v1/tasks/task-1/messages?offset=-1",
+		"/v1/tasks/task-1/logs?tail=abc",
+		"/v1/tasks/task-1/logs?tail=0",
+	}
+	for _, path := range bad {
+		rec := do(t, h, http.MethodGet, path, nil)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", path, rec.Code)
+		}
+	}
+	good := []string{
+		"/v1/tasks/task-1/messages",
+		"/v1/tasks/task-1/messages?limit=5000&offset=0", // capped, not rejected
+		"/v1/tasks/task-1/logs?tail=10",
+	}
+	for _, path := range good {
+		if rec := do(t, h, http.MethodGet, path, nil); rec.Code != http.StatusOK {
+			t.Errorf("%s: status = %d, want 200", path, rec.Code)
+		}
+	}
+}
