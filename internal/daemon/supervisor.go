@@ -398,6 +398,22 @@ func (s *Supervisor) Messages(id string, q api.MessagesQuery) (int, []api.Messag
 	return store.QueryFile(storePath, q)
 }
 
+// Message returns one stored message by id.
+func (s *Supervisor) Message(id string, msgID int64) (api.Message, error) {
+	s.mu.Lock()
+	t, ok := s.tasks[id]
+	if !ok {
+		s.mu.Unlock()
+		return api.Message{}, errNotFound(id)
+	}
+	storePath := t.spec.Store
+	s.mu.Unlock()
+	if storePath == "" {
+		return api.Message{}, api.ErrNoStore(id)
+	}
+	return store.GetFile(storePath, msgID)
+}
+
 // Logs returns the last tail lines of the task log.
 func (s *Supervisor) Logs(id string, tail int) ([]string, error) {
 	s.mu.Lock()

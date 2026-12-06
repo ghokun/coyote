@@ -13,6 +13,7 @@ const (
 	CodeIllegalTransition = "illegal_transition"
 	CodeInvalidArgument   = "invalid_argument"
 	CodeNoStore           = "no_store"
+	CodeMessageNotFound   = "message_not_found"
 	CodeUnauthorized      = "unauthorized"
 	CodeInternal          = "internal"
 )
@@ -69,11 +70,22 @@ func (e *NoStoreError) Error() string { return "task has no store configured" }
 // ErrNoStore builds a no-store error.
 func ErrNoStore(id string) error { return &NoStoreError{ID: id} }
 
+// MessageNotFoundError maps to HTTP 404 with code message_not_found.
+type MessageNotFoundError struct{ ID int64 }
+
+func (e *MessageNotFoundError) Error() string { return fmt.Sprintf("message not found: %d", e.ID) }
+
+// ErrMessageNotFound builds a missing-message error.
+func ErrMessageNotFound(id int64) error { return &MessageNotFoundError{ID: id} }
+
 // Classify maps err to its stable code and HTTP status. Unknown errors are
 // internal/500.
 func Classify(err error) (code string, status int) {
 	var ns *NoStoreError
+	var mn *MessageNotFoundError
 	switch {
+	case errors.As(err, &mn):
+		return CodeMessageNotFound, http.StatusNotFound
 	case IsNotFound(err):
 		return CodeTaskNotFound, http.StatusNotFound
 	case IsConflict(err):

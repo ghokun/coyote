@@ -81,6 +81,16 @@ func (s *stubService) Messages(id string, q api.MessagesQuery) (int, []api.Messa
 	return 1, []api.Message{{ID: 1, Body: "hi"}}, nil
 }
 
+func (s *stubService) Message(id string, msgID int64) (api.Message, error) {
+	if _, ok := s.tasks[id]; !ok {
+		return api.Message{}, api.ErrNotFound(id)
+	}
+	if msgID != 1 {
+		return api.Message{}, api.ErrMessageNotFound(msgID)
+	}
+	return api.Message{ID: 1, Body: "hi"}, nil
+}
+
 func (s *stubService) Logs(id string, _ int) ([]string, error) {
 	if _, ok := s.tasks[id]; !ok {
 		return nil, api.ErrNotFound(id)

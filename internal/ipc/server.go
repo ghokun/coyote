@@ -21,6 +21,7 @@ type TaskService interface {
 	Transition(id, action string) (api.Task, error)
 	Delete(id string, deleteQueue, purge bool) (api.Task, error)
 	Messages(id string, q api.MessagesQuery) (int, []api.Message, error)
+	Message(id string, msgID int64) (api.Message, error)
 	Logs(id string, tail int) ([]string, error)
 }
 
@@ -141,6 +142,19 @@ func NewHandler(s TaskService, onShutdown func()) http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, api.MessagesResponse{Total: total, Messages: msgs})
+	})
+	mux.HandleFunc("GET /v1/tasks/{id}/messages/{msgId}", func(w http.ResponseWriter, r *http.Request) {
+		msgID, err := strconv.ParseInt(r.PathValue("msgId"), 10, 64)
+		if err != nil || msgID < 1 {
+			writeErr(w, api.ErrBadRequest("msgId must be a positive integer"))
+			return
+		}
+		m, err := s.Message(r.PathValue("id"), msgID)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, m)
 	})
 	mux.HandleFunc("GET /v1/tasks/{id}/logs", func(w http.ResponseWriter, r *http.Request) {
 		tail, err := intParam(r.URL.Query(), "tail", 1, api.DefaultTail)

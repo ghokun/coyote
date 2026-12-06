@@ -150,6 +150,12 @@ func (c *Client) Messages(id string, q api.MessagesQuery) (api.MessagesResponse,
 	return r, c.do(http.MethodGet, "/v1/tasks/"+id+"/messages", params, nil, &r)
 }
 
+// Message fetches one stored message by id.
+func (c *Client) Message(id string, msgID int64) (api.Message, error) {
+	var m api.Message
+	return m, c.do(http.MethodGet, "/v1/tasks/"+id+"/messages/"+strconv.FormatInt(msgID, 10), nil, nil, &m)
+}
+
 type LogsResponse struct {
 	Lines []string `json:"lines"`
 }

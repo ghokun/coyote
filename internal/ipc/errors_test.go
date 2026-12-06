@@ -107,3 +107,33 @@ func TestDeleteQueueParam(t *testing.T) {
 		}
 	}
 }
+
+func TestMessageByID(t *testing.T) {
+	h := ipc.NewHandler(newStub(), nil)
+	do(t, h, http.MethodPost, "/v1/tasks", api.CreateTaskRequest{URL: "amqps://u@h", Exchanges: map[string]string{"e": "#"}})
+	cases := []struct {
+		path   string
+		status int
+		code   string
+	}{
+		{"/v1/tasks/task-1/messages/1", http.StatusOK, ""},
+		{"/v1/tasks/task-1/messages/2", http.StatusNotFound, api.CodeMessageNotFound},
+		{"/v1/tasks/nope/messages/1", http.StatusNotFound, api.CodeTaskNotFound},
+		{"/v1/tasks/task-1/messages/abc", http.StatusBadRequest, api.CodeInvalidArgument},
+		{"/v1/tasks/task-1/messages/0", http.StatusBadRequest, api.CodeInvalidArgument},
+	}
+	for _, c := range cases {
+		rec := do(t, h, http.MethodGet, c.path, nil)
+		if rec.Code != c.status {
+			t.Errorf("%s: status = %d, want %d", c.path, rec.Code, c.status)
+			continue
+		}
+		if c.code != "" {
+			var env api.ErrorEnvelope
+			_ = json.Unmarshal(rec.Body.Bytes(), &env)
+			if env.Error.Code != c.code {
+				t.Errorf("%s: code = %q, want %q", c.path, env.Error.Code, c.code)
+			}
+		}
+	}
+}
