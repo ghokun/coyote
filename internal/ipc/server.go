@@ -32,6 +32,7 @@ type TaskService interface {
 type Config struct {
 	Version    string
 	SocketPath string
+	APIAddr    string // TCP listener address, empty when off
 	StartedAt  time.Time
 	// OnShutdown is invoked (in a goroutine, after the response is written)
 	// when POST /v1/shutdown arrives; the serve loop performs graceful teardown.
@@ -138,6 +139,7 @@ func build(s TaskService, cfg Config) (http.Handler, []string) {
 			StartedAt:  cfg.StartedAt,
 			TaskCount:  len(s.List()),
 			SocketPath: cfg.SocketPath,
+			APIAddr:    cfg.APIAddr,
 		})
 	})
 	handle("GET /v1/healthz", func(w http.ResponseWriter, r *http.Request) {
