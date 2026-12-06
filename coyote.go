@@ -12,6 +12,7 @@ import (
 	"sync"
 	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"github.com/cqroot/prompt"
 	"github.com/cqroot/prompt/choose"
@@ -25,6 +26,7 @@ import (
 	"github.com/ghokun/coyote/internal/consume"
 	"github.com/ghokun/coyote/internal/daemon"
 	"github.com/ghokun/coyote/internal/ipc"
+	"github.com/ghokun/coyote/internal/paths"
 )
 
 var Version = "development"
@@ -501,11 +503,18 @@ func runDaemonStatus(_ context.Context, _ *cli.Command) error {
 		fmt.Println("Daemon is not running.")
 		return nil
 	}
-	tasks, err := newClient().List()
+	st, err := newClient().Status()
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Daemon is running with %d task(s).\n", len(tasks))
+	fmt.Printf("Daemon is running (version %s, started %s) with %d task(s).\n",
+		st.Version, st.StartedAt.Local().Format(time.RFC3339), st.TaskCount)
+	fmt.Printf("Socket:   %s\n", st.SocketPath)
+	if st.APIAddr != "" {
+		fmt.Printf("TCP API:  http://%s (token in %s)\n", st.APIAddr, paths.TokenPath())
+	} else {
+		fmt.Println("TCP API:  off (enable with 'coyote daemon start --api-addr 127.0.0.1:24124')")
+	}
 	return nil
 }
 
