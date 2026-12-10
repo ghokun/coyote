@@ -96,6 +96,14 @@ func (e *evaluator) finish(now time.Time) {
 	}
 }
 
+func (e *evaluator) statuses() []api.ExpectationStatus {
+	out := []api.ExpectationStatus{}
+	for _, t := range e.trackers {
+		out = append(out, api.ExpectationStatus{Name: t.exp.Name, State: t.state, Count: t.count, Detail: t.detail})
+	}
+	return out
+}
+
 // verdict summarises the expectations: any failure fails the run, and it only
 // passes when nothing is pending.
 func (e *evaluator) verdict() string {
