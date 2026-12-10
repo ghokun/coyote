@@ -203,6 +203,29 @@ func (c *Client) Status() (api.Status, error) {
 	return st, c.do(http.MethodGet, "/v1/status", nil, nil, &st)
 }
 
+// StartScenario starts a run; it returns once the daemon is capturing.
+func (c *Client) StartScenario(req api.StartScenarioRequest) (api.ScenarioRun, error) {
+	var r api.ScenarioRun
+	return r, c.do(http.MethodPost, "/v1/scenarios", nil, req, &r, http.StatusCreated)
+}
+
+// Scenario returns the live state of a run.
+func (c *Client) Scenario(id string) (api.ScenarioRun, error) {
+	var r api.ScenarioRun
+	return r, c.do(http.MethodGet, "/v1/scenarios/"+url.PathEscape(id), nil, nil, &r)
+}
+
+// StopScenario ends a run and returns its final verdict.
+func (c *Client) StopScenario(id string) (api.ScenarioRun, error) {
+	var r api.ScenarioRun
+	return r, c.do(http.MethodPost, "/v1/scenarios/"+url.PathEscape(id)+"/stop", nil, nil, &r)
+}
+
+// DeleteScenario stops and forgets a run.
+func (c *Client) DeleteScenario(id string) error {
+	return c.do(http.MethodDelete, "/v1/scenarios/"+url.PathEscape(id), nil, nil, nil)
+}
+
 func (c *Client) Shutdown() error {
 	return c.do(http.MethodPost, "/v1/shutdown", nil, nil, nil, http.StatusAccepted)
 }

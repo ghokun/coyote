@@ -3,7 +3,9 @@ package mock
 import (
 	"context"
 	"errors"
+	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -61,6 +63,7 @@ type run struct {
 	stopped *time.Time
 	eval    *evaluator
 	problem string // non-empty: the verdict cannot be trusted
+	scrub   func(string) string
 
 	rules   []*compiledRule
 	jobs    chan job
@@ -71,7 +74,7 @@ type run struct {
 func (r *run) snapshot(now time.Time) api.ScenarioRun {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := api.ScenarioRun{ID: r.id, Name: r.name, Status: api.RunRunning, StartedAt: r.started, StoppedAt: r.stopped, Error: r.problem}
+	out := api.ScenarioRun{ID: r.id, Name: r.name, Status: api.RunRunning, StartedAt: r.started, StoppedAt: r.stopped, Error: r.scrub(r.problem)}
 	if r.stopped != nil {
 		out.Status = api.RunStopped
 	} else {
@@ -80,7 +83,9 @@ func (r *run) snapshot(now time.Time) api.ScenarioRun {
 	out.Expectations = r.eval.statuses()
 	out.Rules = []api.RuleStatus{}
 	for _, rule := range r.rules {
-		out.Rules = append(out.Rules, rule.status)
+		status := rule.status
+		status.LastError = r.scrub(status.LastError)
+		out.Rules = append(out.Rules, status)
 	}
 	out.Result = r.eval.verdict()
 	if r.problem != "" {
@@ -110,6 +115,40 @@ func bindings(s api.Scenario) []consume.Binding {
 	return out
 }
 
+// Run is Start for an API request: it decodes the scenario strictly and puts
+// the password into the broker URL, which only ever lives in memory.
+func (m *Manager) Run(req api.StartScenarioRequest) (api.ScenarioRun, error) {
+	u, err := url.Parse(req.URL)
+	if err != nil || (u.Scheme != "amqp" && u.Scheme != "amqps") || u.Host == "" {
+		// Never echo the input: it may contain the password.
+		return api.ScenarioRun{}, api.ErrBadRequest("url must be a valid amqp:// or amqps:// URL")
+	}
+	if req.Password != "" {
+		u.User = url.UserPassword(u.User.Username(), req.Password)
+	}
+	scenario, err := api.DecodeScenario(req.Scenario)
+	if err != nil {
+		return api.ScenarioRun{}, err
+	}
+	return m.Start(Broker{URL: u.String(), Insecure: req.Insecure}, scenario)
+}
+
+// scrubber removes the broker password from error texts before they are shown.
+func scrubber(brokerURL string) func(string) string {
+	var secrets []string
+	if u, err := url.Parse(brokerURL); err == nil && u.User != nil {
+		if pw, ok := u.User.Password(); ok && pw != "" {
+			secrets = []string{brokerURL, u.User.String(), pw}
+		}
+	}
+	return func(s string) string {
+		for _, secret := range secrets {
+			s = strings.ReplaceAll(s, secret, "***")
+		}
+		return s
+	}
+}
+
 // Start begins a run and returns once coyote is capturing, so that anything
 // published afterwards is seen. The first connection must succeed.
 func (m *Manager) Start(broker Broker, s api.Scenario) (api.ScenarioRun, error) {
@@ -124,7 +163,7 @@ func (m *Manager) Start(broker Broker, s api.Scenario) (api.ScenarioRun, error) 
 		return api.ScenarioRun{}, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &run{id: uuid.NewString(), name: s.Name, cancel: cancel, done: make(chan struct{}), rules: rules, jobs: make(chan job, maxPending)}
+	r := &run{id: uuid.NewString(), name: s.Name, cancel: cancel, done: make(chan struct{}), rules: rules, jobs: make(chan job, maxPending), scrub: scrubber(broker.URL)}
 	if len(rules) > 0 {
 		r.workers.Add(1)
 		go r.publishLoop(ctx, m.publisher(broker))
@@ -187,7 +226,7 @@ func (m *Manager) Start(broker Broker, s api.Scenario) (api.ScenarioRun, error) 
 	abort := func(msg string) (api.ScenarioRun, error) {
 		cancel()
 		<-r.done
-		return api.ScenarioRun{}, api.ErrBadRequest("could not start capturing: " + msg)
+		return api.ScenarioRun{}, api.ErrBadRequest("could not start capturing: " + r.scrub(msg))
 	}
 	select {
 	case <-ready:
