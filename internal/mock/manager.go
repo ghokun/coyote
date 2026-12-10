@@ -28,18 +28,26 @@ type Broker struct {
 
 type consumeFunc func(ctx context.Context, spec consume.Spec, hooks consume.Hooks) error
 
+// Options configures a Manager.
+type Options struct {
+	// AllowPublish permits scenarios with rules, which write to the broker.
+	AllowPublish bool
+}
+
 // Manager owns the scenario runs. Runs are not persisted.
 type Manager struct {
-	consume consumeFunc // seam for tests
-	now     func() time.Time
+	opts      Options
+	consume   consumeFunc            // seam for tests
+	publisher func(Broker) publisher // seam for tests
+	now       func() time.Time
 
 	mu   sync.Mutex
 	runs map[string]*run
 }
 
 // NewManager returns a Manager that talks to real brokers.
-func NewManager() *Manager {
-	return &Manager{consume: consume.Runner{}.Run, now: time.Now, runs: map[string]*run{}}
+func NewManager(opts Options) *Manager {
+	return &Manager{opts: opts, consume: consume.Runner{}.Run, publisher: newAMQPPublisher, now: time.Now, runs: map[string]*run{}}
 }
 
 type run struct {
@@ -53,6 +61,11 @@ type run struct {
 	stopped *time.Time
 	eval    *evaluator
 	problem string // non-empty: the verdict cannot be trusted
+
+	rules   []*compiledRule
+	jobs    chan job
+	pending int            // actions queued or delayed
+	workers sync.WaitGroup // publishing goroutines
 }
 
 func (r *run) snapshot(now time.Time) api.ScenarioRun {
@@ -65,6 +78,10 @@ func (r *run) snapshot(now time.Time) api.ScenarioRun {
 		r.eval.expire(now)
 	}
 	out.Expectations = r.eval.statuses()
+	out.Rules = []api.RuleStatus{}
+	for _, rule := range r.rules {
+		out.Rules = append(out.Rules, rule.status)
+	}
 	out.Result = r.eval.verdict()
 	if r.problem != "" {
 		out.Result = api.VerdictError
@@ -99,11 +116,19 @@ func (m *Manager) Start(broker Broker, s api.Scenario) (api.ScenarioRun, error) 
 	if err := s.Validate(); err != nil {
 		return api.ScenarioRun{}, err
 	}
-	if s.Publishes() {
+	if s.Publishes() && !m.opts.AllowPublish {
 		return api.ScenarioRun{}, api.ErrPublishDisabled
 	}
+	rules, err := compileRules(s.Rules)
+	if err != nil {
+		return api.ScenarioRun{}, err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &run{id: uuid.NewString(), name: s.Name, cancel: cancel, done: make(chan struct{})}
+	r := &run{id: uuid.NewString(), name: s.Name, cancel: cancel, done: make(chan struct{}), rules: rules, jobs: make(chan job, maxPending)}
+	if len(rules) > 0 {
+		r.workers.Add(1)
+		go r.publishLoop(ctx, m.publisher(broker))
+	}
 
 	ready := make(chan struct{})
 	failed := make(chan error, 1)
@@ -133,12 +158,16 @@ func (m *Manager) Start(broker Broker, s api.Scenario) (api.ScenarioRun, error) 
 		OnMessage: func(d amqp.Delivery) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
-			r.eval.observe(match.Message{Exchange: d.Exchange, RoutingKey: d.RoutingKey, Headers: d.Headers, Body: d.Body}, m.now())
+			msg := match.Message{Exchange: d.Exchange, RoutingKey: d.RoutingKey, Headers: d.Headers, Body: d.Body}
+			r.eval.observe(msg, m.now())
+			r.react(ctx, d, msg)
 		},
 	}
 	spec := consume.Spec{URL: broker.URL, Insecure: broker.Insecure, Bindings: bindings(s), Silent: true}
 	go func() {
 		defer close(r.done)
+		defer r.workers.Wait()
+		defer cancel() // stops publishing if capturing gave up
 		err := m.consume(ctx, spec, hooks)
 		if err == nil {
 			return
