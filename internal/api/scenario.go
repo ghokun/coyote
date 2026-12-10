@@ -202,4 +202,16 @@ type ScenarioRun struct {
 	StartedAt    time.Time           `json:"startedAt"`
 	StoppedAt    *time.Time          `json:"stoppedAt,omitempty"`
 	Expectations []ExpectationStatus `json:"expectations"`
+	Rules        []RuleStatus        `json:"rules"`
+}
+
+// RuleStatus counts what a rule has done.
+type RuleStatus struct {
+	Name      string `json:"name"`
+	Matched   int    `json:"matched"`
+	Published int    `json:"published"`
+	// Unroutable messages were published but no queue was bound for them.
+	Unroutable int    `json:"unroutable"`
+	Errors     int    `json:"errors"`
+	LastError  string `json:"lastError,omitempty"`
 }

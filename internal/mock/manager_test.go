@@ -30,7 +30,7 @@ func (f *fakeBroker) consume(ctx context.Context, spec consume.Spec, hooks consu
 }
 
 func newTestManager(f *fakeBroker) *Manager {
-	m := NewManager()
+	m := NewManager(Options{})
 	m.consume = f.consume
 	return m
 }
