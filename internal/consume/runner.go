@@ -32,14 +32,30 @@ type Spec struct {
 type Hooks struct {
 	OnMessage func(d amqp.Delivery)
 	OnLog     func(format string, args ...any)
+	// OnReady is called each time the consumer is registered, i.e. from then
+	// on published messages are captured.
+	OnReady func()
 }
 
 // Runner executes Spec until ctx is done. It returns nil on clean
 // cancellation and a descriptive error otherwise — never calls log.Fatal or
 // os.Exit, so one failing task cannot kill the daemon.
-type Runner struct{}
+type Runner struct {
+	// Test seams; the zero value uses the real broker and default timings.
+	backoff     []time.Duration
+	stableAfter time.Duration
+	session     sessionFunc
+}
 
-func (Runner) Run(ctx context.Context, spec Spec, hooks Hooks) error {
+// sessionFunc is one connection's lifetime. It calls ready once it is
+// consuming, and returns nil only when ctx ends.
+type sessionFunc func(ctx context.Context, spec Spec, queueName string, persistent bool, logf func(string, ...any), onMsg func(amqp.Delivery), ready func()) error
+
+// A connection that stayed up this long was healthy: losing it later starts a
+// fresh set of retries instead of using up the previous one.
+const defaultStableAfter = 10 * time.Second
+
+func (r Runner) Run(ctx context.Context, spec Spec, hooks Hooks) error {
 	if len(spec.Exchanges) == 0 {
 		return failed.Because("no exchanges to consume from", nil)
 	}
@@ -58,7 +74,16 @@ func (Runner) Run(ctx context.Context, spec Spec, hooks Hooks) error {
 	}
 	persistent := spec.Queue != "" && !spec.Ephemeral
 
-	backoff := []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second}
+	backoff, stableAfter, session := r.backoff, r.stableAfter, r.session
+	if backoff == nil {
+		backoff = []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second}
+	}
+	if stableAfter == 0 {
+		stableAfter = defaultStableAfter
+	}
+	if session == nil {
+		session = runOnce
+	}
 	var lastErr error
 	for attempt := 0; ; attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -79,7 +104,13 @@ func (Runner) Run(ctx context.Context, spec Spec, hooks Hooks) error {
 			case <-time.After(wait):
 			}
 		}
-		lastErr = runOnce(ctx, spec, queueName, persistent, logf, onMsg)
+		var readyAt time.Time
+		lastErr = session(ctx, spec, queueName, persistent, logf, onMsg, func() {
+			readyAt = time.Now()
+			if hooks.OnReady != nil {
+				hooks.OnReady()
+			}
+		})
 		if lastErr == nil {
 			return nil // clean shutdown via ctx
 		}
@@ -87,10 +118,13 @@ func (Runner) Run(ctx context.Context, spec Spec, hooks Hooks) error {
 			return nil
 		}
 		logf("connection lost: %v", lastErr)
+		if !readyAt.IsZero() && time.Since(readyAt) >= stableAfter {
+			attempt = 0 // the loop increments to 1: shortest backoff again
+		}
 	}
 }
 
-func runOnce(ctx context.Context, spec Spec, queueName string, persistent bool, logf func(string, ...any), onMsg func(amqp.Delivery)) error {
+func runOnce(ctx context.Context, spec Spec, queueName string, persistent bool, logf func(string, ...any), onMsg func(amqp.Delivery), ready func()) error {
 	conn, err := dial(spec.URL, spec.Insecure)
 	if err != nil {
 		return err
@@ -146,6 +180,7 @@ func runOnce(ctx context.Context, spec Spec, queueName string, persistent bool, 
 		}()
 	}
 
+	ready()
 	for {
 		select {
 		case <-ctx.Done():
