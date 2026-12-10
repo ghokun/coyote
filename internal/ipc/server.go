@@ -28,12 +28,23 @@ type TaskService interface {
 	Logs(id string, tail int) ([]string, error)
 }
 
+// ScenarioService is the mock server surface. It is satisfied by mock.Manager.
+type ScenarioService interface {
+	Run(api.StartScenarioRequest) (api.ScenarioRun, error)
+	Get(id string) (api.ScenarioRun, error)
+	List() []api.ScenarioRun
+	Stop(id string) (api.ScenarioRun, error)
+	Delete(id string) (api.ScenarioRun, error)
+}
+
 // Config carries daemon facts the handler reports and the shutdown hook.
 type Config struct {
-	Version    string
-	SocketPath string
-	APIAddr    string // TCP listener address, empty when off
-	StartedAt  time.Time
+	Version      string
+	SocketPath   string
+	APIAddr      string // TCP listener address, empty when off
+	StartedAt    time.Time
+	Scenarios    ScenarioService
+	AllowPublish bool // reported by /v1/status
 	// OnShutdown is invoked (in a goroutine, after the response is written)
 	// when POST /v1/shutdown arrives; the serve loop performs graceful teardown.
 	OnShutdown func()
@@ -140,6 +151,8 @@ func build(s TaskService, cfg Config) (http.Handler, []string) {
 			TaskCount:  len(s.List()),
 			SocketPath: cfg.SocketPath,
 			APIAddr:    cfg.APIAddr,
+
+			AllowPublish: cfg.AllowPublish,
 		})
 	})
 	handle("GET /v1/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -250,6 +263,43 @@ func build(s TaskService, cfg Config) (http.Handler, []string) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"lines": lines})
 	})
+	handle("POST /v1/scenarios", func(w http.ResponseWriter, r *http.Request) {
+		if !isJSON(r) {
+			writeErr(w, api.ErrBadRequest("Content-Type must be application/json"))
+			return
+		}
+		var req api.StartScenarioRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, api.ErrBadRequest("invalid request body"))
+			return
+		}
+		run, err := cfg.Scenarios.Run(req)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, run)
+	})
+	handle("GET /v1/scenarios", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, api.ScenarioRunsResponse{Runs: cfg.Scenarios.List()})
+	})
+	for _, op := range []struct {
+		pattern string
+		call    func(ScenarioService, string) (api.ScenarioRun, error)
+	}{
+		{"GET /v1/scenarios/{id}", ScenarioService.Get},
+		{"POST /v1/scenarios/{id}/stop", ScenarioService.Stop},
+		{"DELETE /v1/scenarios/{id}", ScenarioService.Delete},
+	} {
+		handle(op.pattern, func(w http.ResponseWriter, r *http.Request) {
+			run, err := op.call(cfg.Scenarios, r.PathValue("id"))
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, run)
+		})
+	}
 	handle("POST /v1/shutdown", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		if cfg.OnShutdown != nil {

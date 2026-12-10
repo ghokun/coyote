@@ -183,6 +183,11 @@ func main() {
 								Usage:   "Allow --api-addr to be a non-loopback address.",
 								Sources: cli.EnvVars("COYOTE_API_ALLOW_REMOTE"),
 							},
+							&cli.BoolFlag{
+								Name:    "allow-publish",
+								Usage:   "Allow mock scenarios to publish messages to brokers.",
+								Sources: cli.EnvVars("COYOTE_ALLOW_PUBLISH"),
+							},
 						},
 						Action: runDaemonStart,
 					},
@@ -465,6 +470,8 @@ func runDaemonStart(_ context.Context, cmd *cli.Command) error {
 			Version:     Version,
 			APIAddr:     cmd.String("api-addr"),
 			AllowRemote: cmd.Bool("api-allow-remote"),
+
+			AllowPublish: cmd.Bool("allow-publish"),
 		})
 	}
 	if cmd.String("api-addr") != "" && ipc.Probe() {
@@ -478,6 +485,9 @@ func runDaemonStart(_ context.Context, cmd *cli.Command) error {
 	}
 	if cmd.Bool("api-allow-remote") {
 		_ = os.Setenv("COYOTE_API_ALLOW_REMOTE", "true")
+	}
+	if cmd.Bool("allow-publish") {
+		_ = os.Setenv("COYOTE_ALLOW_PUBLISH", "true")
 	}
 	if err := ipc.EnsureRunning(); err != nil {
 		return err

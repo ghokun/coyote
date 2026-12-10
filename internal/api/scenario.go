@@ -215,3 +215,18 @@ type RuleStatus struct {
 	Errors     int    `json:"errors"`
 	LastError  string `json:"lastError,omitempty"`
 }
+
+// StartScenarioRequest is POST /v1/scenarios. The password is write-only: it is
+// held in daemon memory for the run and never returned. The scenario is kept
+// apart from the broker so scenario files hold no secrets.
+type StartScenarioRequest struct {
+	URL      string          `json:"url"`
+	Password string          `json:"password,omitempty"`
+	Insecure bool            `json:"insecure,omitempty"`
+	Scenario json.RawMessage `json:"scenario"`
+}
+
+// ScenarioRunsResponse is GET /v1/scenarios.
+type ScenarioRunsResponse struct {
+	Runs []ScenarioRun `json:"runs"`
+}

@@ -218,6 +218,73 @@ paths:
                   lines: { type: array, items: { type: string } }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /v1/scenarios:
+    get:
+      summary: List scenario runs, newest first
+      operationId: listScenarioRuns
+      responses:
+        "200":
+          description: All runs held in memory
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [runs]
+                properties:
+                  runs: { type: array, items: { $ref: "#/components/schemas/ScenarioRun" } }
+    post:
+      summary: Start a scenario run
+      description: Returns once coyote is capturing, so traffic sent afterwards is seen.
+      operationId: startScenarioRun
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StartScenario" }
+      responses:
+        "201":
+          description: The running scenario
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScenarioRun" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/scenarios/{id}:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      summary: Live state of a run
+      operationId: getScenarioRun
+      responses:
+        "200":
+          description: The run
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScenarioRun" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Stop and forget a run
+      operationId: deleteScenarioRun
+      responses:
+        "200":
+          description: The removed run
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScenarioRun" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/scenarios/{id}/stop:
+    post:
+      summary: Stop a run and give final verdicts
+      operationId: stopScenarioRun
+      parameters: [ { $ref: "#/components/parameters/RunId" } ]
+      responses:
+        "200":
+          description: The stopped run
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScenarioRun" }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/shutdown:
     post:
       summary: Gracefully shut the daemon down
@@ -232,6 +299,11 @@ components:
       in: path
       required: true
       schema: { type: string }
+    RunId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
   responses:
     Error:
       description: Error. Clients key off error.code, never the message.
@@ -239,6 +311,106 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
   schemas:
+    StartScenario:
+      type: object
+      required: [url, scenario]
+      properties:
+        url: { type: string, description: amqp:// or amqps:// URL of the broker. }
+        password: { type: string, writeOnly: true }
+        insecure: { type: boolean }
+        scenario: { $ref: "#/components/schemas/Scenario" }
+    Scenario:
+      type: object
+      description: Unknown fields are rejected, so a typo cannot silently weaken a test.
+      required: [name]
+      properties:
+        name: { type: string }
+        rules:
+          type: array
+          description: Needs a daemon started with --allow-publish.
+          items:
+            type: object
+            required: [when, then]
+            properties:
+              name: { type: string }
+              when: { $ref: "#/components/schemas/Criteria" }
+              then:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    publish: { $ref: "#/components/schemas/Publish" }
+        expect:
+          type: array
+          items:
+            type: object
+            description: Use at most one of atLeast (default 1), exactly and never.
+            required: [name, match]
+            properties:
+              name: { type: string }
+              match: { $ref: "#/components/schemas/Criteria" }
+              atLeast: { type: integer, minimum: 1 }
+              exactly: { type: integer, minimum: 1 }
+              never: { type: boolean }
+              within: { type: string, description: "Duration from the start of the run, e.g. 5s." }
+    Criteria:
+      type: object
+      required: [exchange]
+      properties:
+        exchange: { type: string }
+        routingKey: { type: string, description: "Topic pattern with * and #." }
+        headers: { type: object, additionalProperties: { type: string } }
+        body:
+          type: object
+          properties:
+            contains: { type: string }
+            json: { description: The body must contain at least this JSON. }
+    Publish:
+      type: object
+      required: [exchange]
+      description: routingKey, body, headers, correlationId and replyTo are templates over the triggering message.
+      properties:
+        exchange: { type: string, description: Empty is the default exchange. }
+        routingKey: { type: string }
+        body: { type: string }
+        contentType: { type: string }
+        headers: { type: object, additionalProperties: { type: string } }
+        correlationId: { type: string }
+        replyTo: { type: string }
+        delay: { type: string }
+    ScenarioRun:
+      type: object
+      required: [id, name, status, result, startedAt, expectations, rules]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [running, stopped] }
+        result: { type: string, enum: [pending, passed, failed, error] }
+        error: { type: string }
+        startedAt: { type: string, format: date-time }
+        stoppedAt: { type: string, format: date-time }
+        expectations:
+          type: array
+          items:
+            type: object
+            required: [name, state, count]
+            properties:
+              name: { type: string }
+              state: { type: string, enum: [pending, passed, failed] }
+              count: { type: integer }
+              detail: { type: string }
+        rules:
+          type: array
+          items:
+            type: object
+            required: [name, matched, published, unroutable, errors]
+            properties:
+              name: { type: string }
+              matched: { type: integer }
+              published: { type: integer }
+              unroutable: { type: integer }
+              errors: { type: integer }
+              lastError: { type: string }
     Status:
       type: object
       required: [version, startedAt, taskCount, socketPath]
@@ -247,6 +419,7 @@ components:
         startedAt: { type: string, format: date-time }
         taskCount: { type: integer }
         socketPath: { type: string }
+        allowPublish: { type: boolean, description: Present when scenarios may publish. }
         apiAddr: { type: string, description: TCP listener address; absent when the listener is off. }
     CreateTask:
       type: object
@@ -306,6 +479,6 @@ components:
             code:
               type: string
               description: Stable code. New codes may be added in /v1.
-              enum: [task_not_found, message_not_found, illegal_transition, invalid_argument, no_store, unauthorized, forbidden, internal]
+              enum: [task_not_found, message_not_found, illegal_transition, invalid_argument, no_store, unauthorized, forbidden, scenario_not_found, publish_disabled, internal]
             message: { type: string }
             cause: { type: string }

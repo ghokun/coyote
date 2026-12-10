@@ -156,6 +156,8 @@ type Status struct {
 	SocketPath string    `json:"socketPath"`
 	// APIAddr is the TCP listener address; empty when the listener is off.
 	APIAddr string `json:"apiAddr,omitempty"`
+	// AllowPublish says whether scenarios may publish to brokers.
+	AllowPublish bool `json:"allowPublish,omitempty"`
 }
 
 type TasksResponse struct {

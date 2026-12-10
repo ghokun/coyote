@@ -13,6 +13,7 @@ import (
 
 	failed "github.com/ghokun/coyote/error"
 	"github.com/ghokun/coyote/internal/ipc"
+	"github.com/ghokun/coyote/internal/mock"
 	"github.com/ghokun/coyote/internal/paths"
 )
 
@@ -24,6 +25,8 @@ type Options struct {
 	APIAddr string
 	// AllowRemote permits a non-loopback APIAddr.
 	AllowRemote bool
+	// AllowPublish permits scenarios whose rules publish to a broker.
+	AllowPublish bool
 }
 
 func newServer(h http.Handler) *http.Server {
@@ -61,12 +64,18 @@ func Serve(opts Options) error {
 	}
 	defer func() { _ = sup.Close() }()
 
+	scenarios := mock.NewManager(mock.Options{AllowPublish: opts.AllowPublish})
+	defer scenarios.Close()
+
 	shutdownOnce := make(chan struct{}, 1)
 	handler := ipc.NewHandler(sup, ipc.Config{
 		Version:    opts.Version,
 		SocketPath: paths.SocketPath(),
 		APIAddr:    opts.APIAddr,
-		StartedAt:  time.Now().UTC(),
+
+		Scenarios:    scenarios,
+		AllowPublish: opts.AllowPublish,
+		StartedAt:    time.Now().UTC(),
 		OnShutdown: func() {
 			select {
 			case shutdownOnce <- struct{}{}:
