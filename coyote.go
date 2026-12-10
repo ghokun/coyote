@@ -163,6 +163,7 @@ func main() {
 				},
 				Action: runFetch,
 			},
+			testCommand(),
 			{
 				Name:   "daemon",
 				Usage:  "Manage the background daemon.",

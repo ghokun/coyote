@@ -63,6 +63,7 @@ COMMANDS:
    rm               Stop and remove a task.
    logs             Show a task's log.
    fetch, messages  Fetch stored messages of a task through the daemon.
+   test             Run mock scenarios against a broker.
    help, h          Shows a list of commands or help for one command
 
 GLOBAL OPTIONS:
@@ -136,6 +137,43 @@ Run `coyote daemon stop` first if a daemon is already running; the setting is re
   - No CORS headers are sent and cookies are not used, so a web page cannot read responses or forge authenticated requests; creating a task also requires `Content-Type: application/json`.
   - A non-loopback address is refused unless you also pass `--api-allow-remote`, and the daemon logs a warning. The API is plain HTTP, so put TLS in front of it if you do this.
 - **Secrets.** A password is sent once, in the request body, and held in the daemon's memory only. It is never written to disk and never returned by the API: task URLs are always redacted. After a daemon restart, running and paused tasks come back `failed` (the password is gone) and must be re-submitted with `consume`.
+
+## Mock scenarios
+
+Describe what should happen on the broker, and how to react, in a file:
+
+```yaml
+name: order-payment
+rules:                          # optional: needs 'daemon start --allow-publish'
+  - name: ask for payment
+    when: { exchange: orders, routingKey: order.created }
+    then:
+      - publish:
+          exchange: payments
+          routingKey: payment.requested
+          delay: 200ms
+          body: '{"order": {{ .body.order }}}'
+expect:
+  - name: payment is confirmed
+    match: { exchange: payments, routingKey: payment.confirmed }
+    within: 5s
+  - name: nothing is cancelled
+    match: { exchange: orders, routingKey: order.cancelled }
+    never: true
+```
+
+```shell
+export COYOTE_AMQP_PASSWORD=...     # or put it in the URL, or be prompted
+coyote test run order-payment.yaml --url amqp://user@localhost:5672/ -- ./run-my-tests.sh
+```
+
+The scenario is active while the command runs, plus `--settle` (2s). Without a command it runs for `--for` (10s). Exit codes: `0` passed, `1` an expectation failed, `2` there is no trustworthy result (bad file, unreachable broker, publishing disabled, lost connection, failed publish), `3` the command failed.
+
+- **Matching:** `exchange` (exact, required), `routingKey` (topic `*` and `#`), `headers`, `body.contains`, `body.json` (the message has at least these fields).
+- **Expectations:** `atLeast` (default 1), `exactly`, or `never`; `within` counts from the start.
+- **Templates** can use `.body`, `.exchange`, `.routingKey`, `.headers`, `.correlationId`, `.replyTo` and the `json` function. Reply to a request with `exchange: ""` and `routingKey: "{{.replyTo}}"`.
+- Coyote taps exchanges with its own queue, so real consumers still receive everything. The exchanges must already exist. For direct exchanges give a `routingKey`.
+- Rules write to your broker. Don't point them at production.
 
 ## Development
 
