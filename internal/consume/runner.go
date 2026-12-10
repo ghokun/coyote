@@ -18,13 +18,28 @@ type Spec struct {
 	URL       string
 	Insecure  bool
 	Exchanges map[string]string
-	Queue     string // requested name; empty => runner assigns coyote.ephemeral-<n>
+	// Bindings are bound in addition to Exchanges, for callers that need
+	// several routing keys on one exchange.
+	Bindings []Binding
+	Queue    string // requested name; empty => runner assigns coyote.ephemeral-<n>
 	// Ephemeral marks Queue as a daemon-generated name: the queue is still
 	// exclusive and auto-deleted like an unnamed one, instead of being kept
 	// on the broker as a persistent queue.
 	Ephemeral bool
 	Store     string // sqlite path; empty => no persistence
 	Silent    bool
+}
+
+// Binding is one queue binding.
+type Binding struct{ Exchange, RoutingKey string }
+
+// bindings returns everything the queue must be bound to.
+func (s Spec) bindings() []Binding {
+	out := append([]Binding{}, s.Bindings...)
+	for exchange, key := range s.Exchanges {
+		out = append(out, Binding{exchange, key})
+	}
+	return out
 }
 
 // Hooks lets the supervisor observe progress without the runner logging
@@ -35,6 +50,9 @@ type Hooks struct {
 	// OnReady is called each time the consumer is registered, i.e. from then
 	// on published messages are captured.
 	OnReady func()
+	// OnDisconnect is called when a connection attempt fails or an
+	// established connection is lost (not on cancellation).
+	OnDisconnect func(err error)
 }
 
 // Runner executes Spec until ctx is done. It returns nil on clean
@@ -56,7 +74,7 @@ type sessionFunc func(ctx context.Context, spec Spec, queueName string, persiste
 const defaultStableAfter = 10 * time.Second
 
 func (r Runner) Run(ctx context.Context, spec Spec, hooks Hooks) error {
-	if len(spec.Exchanges) == 0 {
+	if len(spec.bindings()) == 0 {
 		return failed.Because("no exchanges to consume from", nil)
 	}
 	logf := hooks.OnLog
@@ -118,6 +136,9 @@ func (r Runner) Run(ctx context.Context, spec Spec, hooks Hooks) error {
 			return nil
 		}
 		logf("connection lost: %v", lastErr)
+		if hooks.OnDisconnect != nil {
+			hooks.OnDisconnect(lastErr)
+		}
 		if !readyAt.IsZero() && time.Since(readyAt) >= stableAfter {
 			attempt = 0 // the loop increments to 1: shortest backoff again
 		}
@@ -143,7 +164,8 @@ func runOnce(ctx context.Context, spec Spec, queueName string, persistent bool, 
 	if err != nil {
 		return failed.Because("failed to declare a queue:", err)
 	}
-	for exchange, routingKey := range spec.Exchanges {
+	for _, b := range spec.bindings() {
+		exchange, routingKey := b.Exchange, b.RoutingKey
 		if err := ch.ExchangeDeclarePassive(exchange, "topic", true, false, false, false, nil); err != nil {
 			return failed.Because("failed to connect to exchange:", err)
 		}

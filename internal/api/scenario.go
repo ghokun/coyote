@@ -184,3 +184,22 @@ type ExpectationStatus struct {
 	Count  int    `json:"count"`
 	Detail string `json:"detail,omitempty"`
 }
+
+// Run states.
+const (
+	RunRunning = "running"
+	RunStopped = "stopped"
+)
+
+// ScenarioRun is the state of one run of a scenario.
+type ScenarioRun struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"` // running or stopped
+	Result string `json:"result"` // pending, passed, failed or error
+	// Error explains an "error" result.
+	Error        string              `json:"error,omitempty"`
+	StartedAt    time.Time           `json:"startedAt"`
+	StoppedAt    *time.Time          `json:"stoppedAt,omitempty"`
+	Expectations []ExpectationStatus `json:"expectations"`
+}

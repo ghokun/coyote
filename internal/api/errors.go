@@ -16,6 +16,8 @@ const (
 	CodeMessageNotFound   = "message_not_found"
 	CodeUnauthorized      = "unauthorized"
 	CodeForbidden         = "forbidden"
+	CodeScenarioNotFound  = "scenario_not_found"
+	CodePublishDisabled   = "publish_disabled"
 	CodeInternal          = "internal"
 )
 
@@ -79,12 +81,26 @@ func (e *MessageNotFoundError) Error() string { return fmt.Sprintf("message not 
 // ErrMessageNotFound builds a missing-message error.
 func ErrMessageNotFound(id int64) error { return &MessageNotFoundError{ID: id} }
 
+// ScenarioNotFoundError maps to HTTP 404 with code scenario_not_found.
+type ScenarioNotFoundError struct{ ID string }
+
+func (e *ScenarioNotFoundError) Error() string { return "scenario run not found: " + e.ID }
+
+// ErrPublishDisabled is returned for a scenario with rules when the daemon
+// was not started with --allow-publish.
+var ErrPublishDisabled = errors.New("this scenario publishes messages; start the daemon with --allow-publish to permit that")
+
 // Classify maps err to its stable code and HTTP status. Unknown errors are
 // internal/500.
 func Classify(err error) (code string, status int) {
 	var ns *NoStoreError
 	var mn *MessageNotFoundError
+	var sn *ScenarioNotFoundError
 	switch {
+	case errors.As(err, &sn):
+		return CodeScenarioNotFound, http.StatusNotFound
+	case errors.Is(err, ErrPublishDisabled):
+		return CodePublishDisabled, http.StatusForbidden
 	case errors.As(err, &mn):
 		return CodeMessageNotFound, http.StatusNotFound
 	case IsNotFound(err):
