@@ -215,9 +215,82 @@ Done in PRs: README (CLI, API, security model), CI runs all packages and
 Left for the maintainer: review the OpenAPI spec, tag `v1.0.0`, and treat
 `/v1` as frozen from that tag on (additive changes only).
 
+**Phase 5: Mock server**
+Coyote reacts to messages and keeps score. See *Mock server* below.
+
 **Later (post-1.0):** central messages DB, SSE for `logs -f` and live message
 streaming, daemon-hosted OAuth and token refresh, log rotation, Windows named
 pipes, message export/replay.
+
+## Mock server (Phase 5)
+
+Grow the sink into a RabbitMQ mock: describe expectations and reactions, start a
+run, and see each expectation turn green or red.
+
+### Two ways to run a scenario
+
+- **Files**, for CI and anything repeatable: kept in version control and run with
+  `coyote test run`.
+- **The UI**, for ad hoc use: write or paste a scenario, start it, watch the
+  lights, stop it. Both use the same format and the same `/v1/scenarios` API, so
+  an ad hoc scenario can be saved as a file as it is.
+
+### Scenario format
+
+```yaml
+name: order-payment
+rules:
+  - name: ask for payment
+    when: { exchange: orders, routingKey: order.created, body: { json: { customer: acme } } }
+    then:
+      - publish:
+          exchange: payments
+          routingKey: payment.requested
+          delay: 200ms
+          body: '{"order": {{ .body.order }}}'
+expect:
+  - name: payment is confirmed
+    match: { exchange: payments, routingKey: payment.confirmed }
+    atLeast: 1
+    within: 5s
+  - name: nothing is cancelled
+    match: { exchange: orders, routingKey: order.cancelled }
+    never: true
+```
+
+The broker URL and password are not part of the file; they are given when the
+run starts.
+
+### Semantics
+
+- **Criteria:** `exchange` (exact, required), `routingKey` (topic pattern with
+  `*` and `#`), `headers` (all must be equal), `body.contains` (substring) or
+  `body.json` (the message must contain at least these fields).
+- **Expectations:** `atLeast` (default 1) turns green as soon as it is met.
+  `exactly` and `never` can turn red at once but only turn green on stop.
+  `within` is measured from the start of the run.
+- **Result:** `passed` only if every expectation passed. `error` if the broker
+  connection dropped or an action failed, because the verdict can't be trusted.
+- **Tap mode:** coyote binds its own exclusive queue, so real consumers still get
+  their messages. Exchanges must already exist. For direct exchanges give a
+  `routingKey`.
+- **Publishing is opt-in:** rules with `then` are refused unless the daemon runs
+  with `--allow-publish`. Published messages carry a hop counter so a rule
+  can't loop forever.
+- **Runs are in memory:** they hold broker credentials, so they don't survive a
+  daemon restart.
+
+### Steps
+
+1. Reconnect budget fix (a test tool must not quietly give up).
+2. Matching rules.
+3. Scenario model and expectation evaluation.
+4. Scenario runs (observe) and publish actions.
+5. `/v1/scenarios` API.
+6. `coyote test run scenario.yaml -- <command>` for CI.
+7. Scenario screen in the UI: editor, start/stop, green and red lights.
+8. Later: stand-in mode (declare missing exchanges), a form-based rule builder,
+   JSON path criteria.
 
 ## Tests
 
