@@ -149,6 +149,7 @@ COMMANDS:
    rm               Stop and remove a task.
    logs             Show a task's log.
    fetch, messages  Fetch stored messages of a task through the daemon.
+   test             Run mock scenarios against a broker.
    help, h          Shows a list of commands or help for one command
 
 GLOBAL OPTIONS:

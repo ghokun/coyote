@@ -56,6 +56,7 @@ require (
 	github.com/fatih/color v1.19.0
 	github.com/hashicorp/go-secure-stdlib/base62 v0.1.2
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
+	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/oauth2 v0.37.0
 	modernc.org/sqlite v1.58.0
 )
